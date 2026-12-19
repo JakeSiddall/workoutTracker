@@ -10,7 +10,7 @@ Keep it simple. Single user, one active plan, four screens: Today, Workout, Hist
 
 Required: strength logging; weight suggestions and overrides; warm-ups; rest timer; total-reps pull-ups; timed/PT completion; last-performed displays; past-workout entry and corrections; editable templates; recovery from phone/network interruptions; read-only detailed ChatGPT access.
 
-Deferred: HealthKit companion, automatic Strava import, coaching chatbot, automatic medical/recovery decisions, charts, multiple users, elaborate periodization, plate-inventory optimization, one-off live workout builder, reminder system, recommendation approval queue.
+Deferred: HealthKit companion, automatic Strava import, coaching chatbot, automatic medical/recovery decisions, home-screen charts, weight projections, multiple users, elaborate periodization, plate-inventory optimization, one-off live workout builder, reminder system, recommendation approval queue.
 
 ## 2. Screens and interaction
 
@@ -26,6 +26,7 @@ Deferred: HealthKit companion, automatic Strava import, coaching chatbot, automa
 ### Workout
 
 - Preview the ordered exercises; show previous actual performance and days since the exact exercise was last performed across all templates/plans.
+- During weighted sets, show “Last time” with the previous work weight or range and elapsed days directly under the exercise name. Below Workout order, chart the heaviest weight lifted for at least one rep per session against calendar date. Use up to five previous submitted sessions with the same exercise, unit and load basis. Include partial submissions and exclude cancelled sessions. Show the chart when there are at least two distinct dates with weights. History never changes today's targets.
 - One prominent set at a time within the current exercise, with editable work weight, target rep range, expandable warm-up/work-set overview, and a rest timer. This focused-set layout is approved. Expand history, notes, and optional RIR only when needed.
 - A suggestion pre-fills the chosen work weight. Editing it changes pending work-set target weights and regenerates pending warm-ups. Completed records remain unchanged.
 - For a normal set, show target weight and rep range. One “Log set” action can confirm those values as actual; prefilled actual inputs alone are not evidence of a performed set. Default rep input is the range's lower bound. Jake may edit actual reps/load before or after confirmation.
