@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import {randomUUID} from 'node:crypto';
 import {openDatabase, createSession, getSession, logSet, correctSet, completeSession,
   cancelSession, resolveExercise} from '../server/db.js';
-import {lastWeight, recency, weightChart} from '../src/recent-work.js';
+import {dateTicks, lastWeight, recency, weightChart} from '../src/recent-work.js';
 
 const request = s => ({requestId: randomUUID(), revision: s?.revision});
 const start = (db, performedDate, templateId = 'strength-a') =>
@@ -88,8 +88,10 @@ test('weight summary and plot distinguish reps, attempts and missing values', ()
   assert.equal(lastWeight(visits[1].sets, 'lb'), '0 reps');
   assert.equal(lastWeight([{load:null, reps:5}], 'lb'), 'Incomplete data');
   assert.equal(lastWeight(visits[2].sets, 'lb per hand'), '125 lb per hand');
-  assert.deepEqual(weightChart(visits).points.map(p => [p.x, p.y, p.weight]),
-    [[0, 100, 125], [20, 100, 125], [100, 0, 132.5]]);
+  const {points, ticks} = weightChart(visits);
+  assert.deepEqual(ticks, [134, 132, 130, 128, 126, 124]);
+  assert.deepEqual(points.map(p => [p.x, p.y, p.weight]),
+    [[0, 90, 125], [20, 90, 125], [100, 15, 132.5]]);
   assert.deepEqual(weightChart(visits.slice(2)).points.map(p => p.y), [50, 50]);
   assert.equal(weightChart([]), null);
   assert.equal(weightChart(visits.slice(0, 2)), null);
@@ -97,4 +99,33 @@ test('weight summary and plot distinguish reps, attempts and missing values', ()
   assert.equal(recency('2026-10-01', '2026-10-01'), 'Earlier today');
   assert.equal(recency('2026-10-01', '2026-10-02'), 'Yesterday');
   assert.equal(recency('2026-10-31', '2026-11-03'), '3 days ago');
+});
+
+test('date labels follow elapsed days across a year boundary, staggering only close dates', () => {
+  const dates = ['2025-12-20','2025-12-21','2025-12-22','2026-01-09','2026-01-19'];
+  const visits = dates.toReversed().map(date => ({date, sets:[{load:140, reps:5}]}));
+  const {points} = weightChart(visits);
+  const ticks = dateTicks(points, 240);
+  assert.deepEqual(ticks.map(t => t.date), dates);
+  assert.deepEqual(ticks.map(t => t.x), [0, 100/30, 200/30, 2000/30, 100]);
+  assert.deepEqual(ticks.map(t => t.row), [0, 1, 2, 0, 0]);
+  assert.deepEqual(dateTicks([points[0], ...points], 240), ticks);
+  assert.equal(recency(dates[0], dates.at(-1)), '30 days ago');
+});
+
+test('weight axis covers small, flat and large ranges with at least five readable levels', () => {
+  for (const [low, high] of [[0,0],[135,135],[42.5,45],[98.25,98.75],[105,225]]) {
+    const {ticks,points} = weightChart([
+      {date:'2026-11-12', sets:[{load:high,reps:6}]},
+      {date:'2026-10-01', sets:[{load:low,reps:5}]}
+    ]);
+    assert.ok(ticks.length >= 5 && ticks.length <= 8);
+    const step = ticks[0] - ticks[1];
+    assert.ok(step > 0 && ticks.at(-1) >= 0);
+    ticks.forEach((tick, i) => assert.ok(Math.abs(tick - (ticks[0] - step * i)) < 1e-9));
+    for (const p of points) {
+      assert.ok(p.y >= 0 && p.y <= 100);
+      assert.ok(Math.abs(ticks[0] - p.y / 100 * (ticks[0] - ticks.at(-1)) - p.weight) < 1e-9);
+    }
+  }
 });
