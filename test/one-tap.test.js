@@ -1,8 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {randomUUID} from 'node:crypto';
-import {openDatabase,createSession,getSession,logSet,logHold,skipSet,completeSession} from '../server/db.js';
-import {lastEntry,loadCue,restDisplay} from '../src/workout-display.js';
+import {openDatabase,createSession,getSession,logSet,logHold,skipSet,completeSession,setTarget} from '../server/db.js';
+import {lastEntry,loadCue,restDisplay,previewWorkWeight} from '../src/workout-display.js';
 
 function start(t, templateId='strength-a') {
   const db=openDatabase(':memory:');
@@ -40,6 +40,37 @@ test('plate changes use the edited load and last actual on the same lift',t=>{
   assert.deepEqual(loadCue(saved.exercises[1],70),['Total weight']);
   assert.deepEqual(loadCue({...current,prescription:{barWeight:null}},60),['+10 lb total']);
   assert.deepEqual(loadCue({...current,load_basis_snapshot:'per_hand'},60),['+10 lb per hand']);
+});
+
+test('work weight previews the current warm-up and matches Apply without restarting rest',t=>{
+  const {db,session}=start(t);
+  const first=session.exercises[0].sets[0];
+  const saved=logSet(db,session.id,first.id,request(session,{actualLoad:45,actualReps:9}));
+  const bench=saved.exercises[0];
+  for (const value of ['', '-1', '145']) assert.equal(previewWorkWeight(bench,value),null);
+  const preview=previewWorkWeight(bench,'135');
+  assert.deepEqual(preview[0],bench.sets[0]);
+  assert.deepEqual(preview.map(s=>s.target_load),[45,65,95,115,135,135,135]);
+  assert.deepEqual(loadCue(bench,preview[1].target_load),['+10 lb per side','+20 lb total']);
+  assert.equal(bench.sets[1].target_load,70);
+  const applied=setTarget(db,saved.id,bench.id,request(saved,{chosenTargetLoad:135}));
+  const targets=sets=>sets.map(s=>[s.kind,s.status,s.target_load,s.target_rep_min,s.target_rep_max]);
+  assert.deepEqual(targets(applied.exercises[0].sets),targets(preview));
+  assert.equal(applied.rest_ends_at,saved.rest_ends_at);
+});
+
+test('preview respects skipped warm-ups, changes reps and moves to work when no ramp remains',t=>{
+  const {db,session}=start(t);
+  const saved=skipSet(db,session.id,session.exercises[0].sets[0].id,request(session));
+  const bench=saved.exercises[0];
+  const lighter=previewWorkWeight(bench,'90');
+  assert.deepEqual(lighter[0],bench.sets[0]);
+  assert.deepEqual([lighter[1].target_load,lighter[1].target_rep_min],[65,3]);
+  const work=previewWorkWeight(bench,'45');
+  assert.equal(work[1].kind,'work');
+  assert.equal(work[1].target_load,45);
+  const started=logSet(db,saved.id,work[1].id,request(saved,{actualLoad:45,actualReps:5}));
+  assert.equal(previewWorkWeight(started.exercises[0],'155'),null);
 });
 
 test('final log and advance share one revision, deadline and retry result',t=>{
