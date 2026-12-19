@@ -1,6 +1,7 @@
 import React,{useEffect,useMemo,useRef,useState} from 'react';
 import ExitWorkout from './exit-workout.js';
 import {createRoot} from 'react-dom/client';
+import {WeightChart} from './RecentWork.jsx';
 import SetExercise, {Check} from './SetExercise.jsx';
 import {lastEntry,restDisplay} from './workout-display.js';
 import './styles.css';
@@ -178,6 +179,8 @@ function Workout({initial,onDone}){
           <button className="plain full" onClick={()=>resolve('skipped')}>Skip to next exercise</button>
         </details>
       </fieldset>
+      {mode==='sets' && current.load_basis_snapshot!=='none' &&
+        <WeightChart exercise={current} visits={session.recentWork} today={session.performed_local_date}/>}
     </> : <section className="finish">
       <h1>Workout logged</h1>
       <button className="primary full" disabled={busy || settling} onClick={async()=>{

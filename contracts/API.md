@@ -4,7 +4,7 @@ All mutation requests carry a unique `requestId`. Reusing it returns the origina
 
 - `GET /api/today` — active templates, recommendation, and resumable session.
 - `POST /api/sessions` — `{requestId, templateId, performedDate, timezone}`; creates one active session and snapshots its ordered prescription.
-- `GET /api/sessions/:id` — complete session, exercise snapshots, sets, pull-up undo state, and rest deadline.
+- `GET /api/sessions/:id` — complete session, exercise snapshots, sets, pull-up undo state, rest deadline, and recent work for the active lift.
 - `PATCH /api/sessions/:id/exercises/:exerciseId/target` — `{requestId, revision, chosenTargetLoad}`; changes pending targets and eligible pending warm-ups.
 - `PATCH /api/sessions/:id/exercises/:exerciseId/warmup-settings` — `{requestId, revision, barWeight, equipmentMinimum, loadStep, warmupEnabled, optionalFinalRamp}`; persists external-total equipment defaults for future sessions, updates the active session snapshot, and recalculates only eligible pending warm-ups.
 - `POST /api/sessions/:id/sets/:setId/log` — `{requestId, revision, actualLoad, actualReps, rir?}`; confirms exactly one set and advances focus.
@@ -18,5 +18,7 @@ All mutation requests carry a unique `requestId`. Reusing it returns the origina
 - `PATCH /api/sets/:setId` — `{requestId, sessionId, revision, actualLoad, actualReps, rir?}`; corrects a confirmed set.
 
 Null means unknown. Zero reps is a confirmed attempt. Set-based actuals exist only after log confirmation. Every successful logging mutation stores a rest deadline where applicable; reads never reset it.
+
+Session responses include `recentWork`, a newest-first array of up to five earlier submitted sessions for the active weighted set exercise. Each entry has a local `date`, nullable UTC `stamp` and ordered `sets` of `{load, reps}` from confirmed work sets. History matches the exercise ID, unit and load basis across templates. Same-day visits need a known earlier time. An empty array means no applicable history.
 
 Warm-up equipment values are total loads in the exercise unit. `equipmentMinimum` must include at least `barWeight`, and `loadStep` must be positive. Changing settings after a work set has resolved does not insert or replace warm-up rows. Canonical exercise-name corrections affect future sessions; existing `name_snapshot` values remain historical records.

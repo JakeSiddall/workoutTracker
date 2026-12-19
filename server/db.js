@@ -224,6 +224,39 @@ export function createSession(db, body) {
   })();
 }
 
+// Limit visits, not sets. A partially finished workout can still have real work.
+function recentWork(db, session, exercise) {
+  if (session.status !== 'in_progress' || exercise?.tracking_mode_snapshot !== 'sets' ||
+      exercise.load_basis_snapshot === 'none' || !exercise.unit_snapshot) return [];
+  const rows = db.prepare(`
+    WITH work AS (
+      SELECT s.id, s.performed_local_date AS date, s.performed_at_utc AS stamp,
+        e.sort_order AS exercise_order, st.sort_order AS set_order,
+        st.actual_load AS load, st.actual_reps AS reps
+      FROM session_exercises e
+      JOIN sessions s ON s.id=e.session_id
+      JOIN sets st ON st.session_exercise_id=e.id
+      WHERE e.exercise_id=? AND e.unit_snapshot=? AND e.load_basis_snapshot=?
+        AND e.tracking_mode_snapshot='sets' AND e.record_kind='performed'
+        AND st.kind='work' AND st.status='completed'
+        AND s.status='completed'
+        AND (s.performed_local_date < ? OR
+          (s.performed_local_date = ? AND s.performed_at_utc < ?))
+    ), recent AS (
+      SELECT DISTINCT id, date, stamp FROM work ORDER BY date DESC, stamp DESC, id DESC LIMIT 5
+    )
+    SELECT work.* FROM recent JOIN work USING (id)
+    ORDER BY work.date DESC, work.stamp DESC, work.id DESC, exercise_order, set_order
+  `).all(exercise.exercise_id, exercise.unit_snapshot, exercise.load_basis_snapshot,
+    session.performed_local_date, session.performed_local_date, session.performed_at_utc);
+  const visits = new Map();
+  for (const {id, date, stamp, load, reps} of rows) {
+    if (!visits.has(id)) visits.set(id, {date, stamp, sets: []});
+    visits.get(id).sets.push({load, reps});
+  }
+  return [...visits.values()];
+}
+
 export function getSession(db, id) {
   finalizeSavedSessions(db);
   const session = db.prepare('SELECT * FROM sessions WHERE id=?').get(id);
@@ -234,7 +267,9 @@ export function getSession(db, id) {
     sets: db.prepare('SELECT * FROM sets WHERE session_exercise_id=? ORDER BY sort_order').all(e.id),
     pullupEntries: db.prepare('SELECT id,reps,created_at FROM pullup_entries WHERE session_exercise_id=? AND undone_at IS NULL ORDER BY rowid').all(e.id)
   }));
-  return {...session, exercises};
+  const current = exercises.find(e => e.sort_order === session.active_exercise_order) ??
+    exercises.find(e => e.status === 'pending');
+  return {...session, exercises, recentWork: recentWork(db, session, current)};
 }
 
 function mutate(db, sessionId, body, action, {allowCompleted=false, actionKey=null} = {}) {

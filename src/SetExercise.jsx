@@ -1,4 +1,5 @@
 import React, {useState} from 'react';
+import {LastWeight} from './RecentWork.jsx';
 import {loadCue, previewWorkWeight} from './workout-display.js';
 
 export function Check() {
@@ -113,6 +114,7 @@ export default function SetExercise({session, exercise, next: savedNext, save, o
       <div className="eyebrow">{warmup ? 'Warm-up' : 'Work set'} {group.indexOf(next) + 1} of {group.length}
         {' · Target '}{repRange(next)} {next.target_rep_max === 1 ? 'rep' : 'reps'}</div>
       <h1>{exercise.name_snapshot}{exercise.prescription.optional && <small> · Optional</small>}</h1>
+      {!bodyweight && <LastWeight exercise={exercise} visits={session.recentWork} today={session.performed_local_date}/>}
       <div className={bodyweight ? 'set-values single' : 'set-values'}>
         {!bodyweight && <>
           <Value label={`Actual weight in ${exercise.unit_snapshot}`} unit={exercise.unit_snapshot} value={weight} onChange={preview ? null : setWeight}/>
@@ -135,7 +137,7 @@ export default function SetExercise({session, exercise, next: savedNext, save, o
     {!bodyweight && <WorkWeight url={exerciseUrl} exercise={exercise} save={save} needsTarget={needsTarget}
       weight={workWeight} setWeight={setWorkWeight} preview={preview && next}/>}
     <details>
-      <summary>Set options{rir !== '' && ` · RIR ${rir}`} &amp; history</summary>
+      <summary>Set options{rir !== '' && ` · RIR ${rir}`} &amp; today’s sets</summary>
       <label>Reps in reserve · optional
         <select value={rir} onChange={e => setRir(e.target.value)}>
           <option value="">Not recorded</option>

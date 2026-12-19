@@ -175,3 +175,18 @@ button:disabled{opacity:.65;cursor:wait}
   .workhead { font-size: 14px; }
   .workhead span:last-child { font-size: 12px; }
 }
+
+.last-weight { margin: 6px 0 0; font-size: 14px; color: var(--hint); }
+.last-weight strong { color: #142033; }
+.weight-chart { margin: 18px 0 12px; }
+.weight-chart figcaption { font-size: 14px; font-weight: 600; }
+.weight-plot {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: 12px;
+  margin: 20px 6px 0 0;
+  color: var(--hint);
+  font-size: 12px;
+}
+.weight-scale { display: flex; flex-direction: column; justify-content: space-between; text-align: right; line-height: 0; }
+.weight-dates { grid-column: 2; display: flex; justify-content: space-between; }
