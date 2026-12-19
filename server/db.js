@@ -308,22 +308,63 @@ export function updateWarmupSettings(db, sessionId, sxId, body) {
   });
 }
 
-export function logHold(db, sessionId, setId, body) {
-  requireNumber(body.actualDurationSeconds,'actualDurationSeconds',{integer:true});
-  return mutate(db,sessionId,body,() => {
-    const row=db.prepare(`SELECT s.* FROM sets s JOIN session_exercises e ON e.id=s.session_exercise_id
-      WHERE s.id=? AND e.session_id=? AND e.tracking_mode_snapshot='duration' AND s.target_duration_seconds IS NOT NULL`).get(setId,sessionId);
-    if(!row) throw Object.assign(new Error('Hold not found'),{status:404});
-    if(row.status!=='pending') throw Object.assign(new Error('Hold is already resolved'),{status:409});
-    db.prepare("UPDATE sets SET actual_duration_seconds=?,status='completed',performed_at=? WHERE id=?").run(body.actualDurationSeconds,now(),setId);
+// The live runner advances in the same transaction as the final set. Older
+// clients and callers recording sets out of order still resolve explicitly.
+function recordSet(db, sessionId, setId, body, action) {
+  return mutate(db,sessionId,body,session=>{
+    const row=db.prepare(`SELECT s.*,e.prescription_snapshot,e.tracking_mode_snapshot,e.sort_order AS exercise_order
+      FROM sets s JOIN session_exercises e ON e.id=s.session_exercise_id
+      WHERE s.id=? AND e.session_id=? AND e.status='pending'`).get(setId,sessionId);
+    if(!row) throw Object.assign(new Error('Set not found'),{status:404});
+    if(row.status!=='pending') throw Object.assign(new Error('Set is already resolved'),{status:409});
+    const advance=body.advanceOnLastSet===true;
+    if(advance && row.exercise_order!==session.active_exercise_order) {
+      throw Object.assign(new Error('Exercise is not active'),{status:409});
+    }
+
+    if(action==='skip') {
+      db.prepare("UPDATE sets SET status='skipped' WHERE id=?").run(setId);
+    } else {
+      if(action==='hold') {
+        if(row.tracking_mode_snapshot!=='duration'||row.target_duration_seconds==null) throw Object.assign(new Error('Hold not found'),{status:404});
+        db.prepare("UPDATE sets SET actual_duration_seconds=?,status='completed',performed_at=? WHERE id=?")
+          .run(body.actualDurationSeconds,now(),setId);
+      } else {
+        if(row.target_duration_seconds!=null) throw Object.assign(new Error('Use hold logging for timed holds'),{status:400});
+        db.prepare("UPDATE sets SET actual_load=?,actual_reps=?,rir=?,status='completed',performed_at=? WHERE id=?")
+          .run(body.actualLoad,body.actualReps,body.rir??null,now(),setId);
+      }
+      const {restSeconds}=JSON.parse(row.prescription_snapshot);
+      db.prepare('UPDATE sessions SET rest_ends_at=? WHERE id=?').run(restDeadline(restSeconds),sessionId);
+    }
+
+    if(!advance) return;
+    const {session_exercise_id:exerciseId}=row;
+    const remaining=db.prepare("SELECT 1 FROM sets WHERE session_exercise_id=? AND status='pending'").get(exerciseId);
+    if(remaining) return;
+    const performed=db.prepare("SELECT 1 FROM sets WHERE session_exercise_id=? AND status='completed'").get(exerciseId);
+    db.prepare('UPDATE session_exercises SET status=? WHERE id=?').run(performed?'completed':'skipped',exerciseId);
+    // Keep the deadline from the lift just performed while the next one loads.
+    db.prepare('UPDATE sessions SET active_exercise_order=active_exercise_order+1 WHERE id=?').run(sessionId);
   });
 }
 
-export function logSet(db, sessionId, setId, body) {
-  requireNumber(body.actualLoad,'actualLoad'); requireNumber(body.actualReps,'actualReps',{integer:true}); if(body.rir!=null) requireNumber(body.rir,'rir',{integer:true});
-  return mutate(db,sessionId,body,() => {const row=db.prepare(`SELECT s.*,se.session_id,se.prescription_snapshot FROM sets s JOIN session_exercises se ON se.id=s.session_exercise_id WHERE s.id=?`).get(setId);if(!row||row.session_id!==sessionId)throw Object.assign(new Error('Set not found'),{status:404});if(row.target_duration_seconds!=null)throw Object.assign(new Error('Use hold logging for timed holds'),{status:400});if(row.status!=='pending')throw Object.assign(new Error('Set is already resolved'),{status:409});db.prepare("UPDATE sets SET actual_load=?,actual_reps=?,rir=?,status='completed',performed_at=? WHERE id=?").run(body.actualLoad,body.actualReps,body.rir??null,now(),setId);const p=JSON.parse(row.prescription_snapshot);db.prepare('UPDATE sessions SET rest_ends_at=? WHERE id=?').run(restDeadline(p.restSeconds),sessionId)});
+export function logHold(db, sessionId, setId, body) {
+  requireNumber(body.actualDurationSeconds,'actualDurationSeconds',{integer:true});
+  return recordSet(db,sessionId,setId,body,'hold');
 }
-export function skipSet(db,sessionId,setId,body){return mutate(db,sessionId,body,()=>{const info=db.prepare("UPDATE sets SET status='skipped' WHERE id=? AND status='pending' AND session_exercise_id IN (SELECT id FROM session_exercises WHERE session_id=?)").run(setId,sessionId);if(!info.changes)throw Object.assign(new Error('Pending set not found'),{status:404})})}
+
+export function logSet(db, sessionId, setId, body) {
+  requireNumber(body.actualLoad,'actualLoad');
+  requireNumber(body.actualReps,'actualReps',{integer:true});
+  if(body.rir!=null) requireNumber(body.rir,'rir',{integer:true});
+  return recordSet(db,sessionId,setId,body,'log');
+}
+
+export function skipSet(db,sessionId,setId,body) {
+  return recordSet(db,sessionId,setId,body,'skip');
+}
+
 export function addReps(db,sessionId,sxId,body){requireNumber(body.reps,'reps',{integer:true,min:1});return mutate(db,sessionId,body,()=>{const sx=db.prepare("SELECT * FROM session_exercises WHERE id=? AND session_id=? AND tracking_mode_snapshot='total_reps'").get(sxId,sessionId);if(!sx)throw Object.assign(new Error('Pull-up exercise not found'),{status:404});db.prepare('INSERT INTO pullup_entries VALUES (?,?,?,?,NULL)').run(uid('entry'),sxId,body.reps,now());db.prepare('UPDATE session_exercises SET actual_total_reps=COALESCE(actual_total_reps,0)+? WHERE id=?').run(body.reps,sxId);const p=JSON.parse(sx.prescription_snapshot);db.prepare('UPDATE sessions SET rest_ends_at=? WHERE id=?').run(restDeadline(p.restSeconds),sessionId)})}
 export function undoReps(db,sessionId,sxId,body){return mutate(db,sessionId,body,()=>{const last=db.prepare('SELECT * FROM pullup_entries WHERE session_exercise_id=? AND undone_at IS NULL ORDER BY rowid DESC LIMIT 1').get(sxId);if(!last)throw Object.assign(new Error('Nothing to undo'),{status:400});db.prepare('UPDATE pullup_entries SET undone_at=? WHERE id=?').run(now(),last.id);db.prepare('UPDATE session_exercises SET actual_total_reps=MAX(0,COALESCE(actual_total_reps,0)-?) WHERE id=?').run(last.reps,sxId)})}
 export function correctTotal(db,sessionId,sxId,body){requireNumber(body.actualTotalReps,'actualTotalReps',{integer:true});requireNumber(body.actualAddedLoad,'actualAddedLoad');return mutate(db,sessionId,body,()=>{db.prepare('UPDATE session_exercises SET actual_total_reps=?,actual_added_load=? WHERE id=? AND session_id=?').run(body.actualTotalReps,body.actualAddedLoad,sxId,sessionId)})}
