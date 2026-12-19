@@ -28,15 +28,29 @@ Deferred: HealthKit companion, automatic Strava import, coaching chatbot, automa
 - Preview the ordered exercises; show previous actual performance and days since the exact exercise was last performed across all templates/plans.
 - One prominent set at a time within the current exercise, with editable work weight, target rep range, expandable warm-up/work-set overview, and a rest timer. This focused-set layout is approved. Expand history, notes, and optional RIR only when needed.
 - A suggestion pre-fills the chosen work weight. Editing it changes pending work-set target weights and regenerates pending warm-ups. Completed records remain unchanged.
-- For a normal set, show target weight and rep range. One Complete action can confirm those values as actual; prefilled actual inputs alone are not evidence of a performed set. Default rep input is the range's lower bound. Jake may edit actual reps/load before or after confirmation.
+- For a normal set, show target weight and rep range. One “Log set” action can confirm those values as actual; prefilled actual inputs alone are not evidence of a performed set. Default rep input is the range's lower bound. Jake may edit actual reps/load before or after confirmation.
 - A shortfall is still a completed set with actual reps; missed target is a derived outcome. Allow explicit skipped sets and zero-rep attempts. Null actual values mean unrecorded, not zero.
 - Store original exercise-level suggestion and prescription snapshot plus chosen target; no need to retain every intermediate keystroke or target revision.
 - Add one extra set or skip a set with simple controls. Substitution selects an exercise from the catalog and is session-only; retain the original prescribed exercise reference. A different exercise starts its own history and does not inherit load recommendations blindly.
 - Pull-ups use a target total and actual total, optional added weight, and no required set count. Enter “Reps just completed” in a blank numeric-entry field, then “Add reps” adds that batch to the running total and clears the field. Support undo of the last entry and direct total correction. “Finish pull-ups” is available at any total, including below target; reaching the target does not auto-finish or truncate an entry. Keep the actual total as the authoritative historical result; the in-progress entry/undo buffer is UI state, not a new programming model. Default added weight is explicitly bodyweight/0 lb. Changing load partway through is recorded in notes in v1; do not invent a uniform load for an unknown mixed-load total.
 - PT uses a duration range and a Done/Skip control; actual duration is optional. No pain diagnosis or automatic load algorithm for PT.
-- “Log set” confirms actual performance, advances to the next set, and starts/restarts the between-set reference countdown in one action. The timer is informational: never disable logging while it runs, require a “Start next set” action, or require acknowledgment when it expires. Show the timer before the next-set card. Each subsequent successful log resets the countdown from that moment, whether the prior countdown is running or finished; validation failures do not reset it. Allow extending rest. Use the exercise's configured rest default; earlier warm-ups may use a shorter configurable rest. Pull-up “Add reps” uses this same one-action cycle. The wireframe's 90-second pull-up rest is illustrative, not an approved program prescription.
+- During a live workout, “Log set” records actual performance and advances directly to the next pending set or exercise. The final log of an exercise and the advance commit together. “Finish workout” remains explicit. A rejected log keeps entered values and any running countdown in place.
 - While resting, Jake can lower the chosen weight for all remaining work sets. Keep completed actuals and targets unchanged, and do not insert new warm-ups after work has begun. Editing only a set's actual weight does not silently change future targets.
 - Finish shows what was actually logged, including skipped/unknown items. No per-exercise accept/reject recommendation workflow.
+
+#### Option A · One-screen rest and logging
+
+- Return to the top after a successful log. Show the last actuals, a large countdown on white, the upcoming lift and set number, rep range, editable weight and reps, and a single primary “Log set” button. Hide secondary controls in disclosures below the button.
+- Use the exercise's configured rest period. Pull-up “Add reps” starts the same countdown. Calculate from the saved deadline on every tick and on return to the page. At zero show “Rest target reached”, then “Past rest target” with negative elapsed time. Logging works at any time. Omit the clock when there is no deadline.
+- Compare the current input with the last actual weight from this exercise. For example, after 70 lb on a barbell, 100 lb shows “+15 lb per side” and “+30 lb total”. Show “Same weight” when equal. Respect the load basis and omit comparisons across exercises or unknown loads.
+- If a work target is missing, enter the weight once and optionally generate warm-ups before logging work. On later untargeted work sets, prefill the last actual work weight for confirmation. Bodyweight push-ups require only reps. Timed holds require seconds.
+
+Acceptance walkthrough on iPhone Safari
+
+1. Log an edited warm-up weight. Check the next target, load change and timer without scrolling. Log early and verify a double tap records one set.
+2. Open set history, change the remaining work weight, and check the updated targets and unchanged deadline.
+3. Switch apps or lock and unlock the phone. Verify the clock crosses zero and logging stays available.
+4. Check equal weights, an exercise transition, pull-ups, holds, a rejected log, and the final workout confirmation.
 
 ### History
 
