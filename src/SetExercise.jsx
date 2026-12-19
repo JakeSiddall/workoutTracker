@@ -1,5 +1,5 @@
 import React, {useState} from 'react';
-import {loadCue} from './workout-display.js';
+import {loadCue, previewWorkWeight} from './workout-display.js';
 
 export function Check() {
   return <svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none"
@@ -11,7 +11,7 @@ export function Check() {
 function Value({label, unit, value, onChange, integer = false}) {
   const length = String(value).length;
   return <label className="set-value">
-    <input aria-label={label} type="number" required min="0" step={integer ? 1 : 'any'}
+    <input aria-label={label} type="number" disabled={!onChange} required min="0" step={integer ? 1 : 'any'}
       inputMode={integer ? 'numeric' : 'decimal'} value={value} placeholder="—"
       style={{width: `${Math.max(1, length) + 0.3}ch`, fontSize: `${Math.min(14, 48 / Math.max(1, length))}cqw`}}
       onFocus={event => event.target.select()} onChange={event => onChange(event.target.value)}/>
@@ -58,11 +58,11 @@ function WarmupSettings({exercise, save, url}) {
   </details>;
 }
 
-function WorkWeight({url, exercise, save, needsTarget}) {
-  const [weight, setWeight] = useState(exercise.chosen_target_load ?? '');
+function WorkWeight({url, exercise, save, needsTarget, weight, setWeight, preview}) {
   const p = exercise.prescription;
   if (needsTarget) return <WarmupSettings exercise={exercise} save={save} url={url}/>;
-  return <details>
+  const reset = () => setWeight(exercise.chosen_target_load ?? '');
+  return <details onToggle={e => { if (!e.currentTarget.open) reset(); }}>
     <summary>Work weight{p.warmupEnabled ? ' & warm-ups' : ''}</summary>
     <label>Weight for remaining sets · {exercise.unit_snapshot}
       <span className="inline">
@@ -71,6 +71,10 @@ function WorkWeight({url, exercise, save, needsTarget}) {
           onClick={() => save(url + '/target', 'PATCH', {chosenTargetLoad: Number(weight)})}>Apply</button>
       </span>
     </label>
+    {preview && <div role="status">
+      {preview.kind === 'warmup' ? 'Warm-up' : 'Work set'} preview · {preview.target_load} {exercise.unit_snapshot} × {repRange(preview)} reps
+      <button className="plain" onClick={reset}>Cancel</button>
+    </div>}
     {exercise.suggestion_load != null && <p className="muted">Suggested {exercise.suggestion_load} {exercise.unit_snapshot}</p>}
     {exercise.exercise_id === 'goblet' && <p className="muted">Choose your load. No automatic load progression.</p>}
     {exercise.load_basis_snapshot === 'external_total' && exercise.exercise_id !== 'goblet' &&
@@ -78,19 +82,25 @@ function WorkWeight({url, exercise, save, needsTarget}) {
   </details>;
 }
 
-export default function SetExercise({session, exercise, next, save, onResolve}) {
+export default function SetExercise({session, exercise, next: savedNext, save, onResolve}) {
   const bodyweight = exercise.load_basis_snapshot === 'none';
   const previousWork = exercise.sets.findLast(s => s.kind === 'work' && s.status === 'completed');
-  const [weight, setWeight] = useState(next?.target_load ?? previousWork?.actual_load ?? '');
-  const [reps, setReps] = useState(next?.target_rep_min ?? '');
+  const [actualWeight, setWeight] = useState(savedNext?.target_load ?? previousWork?.actual_load ?? '');
+  const [actualReps, setReps] = useState(savedNext?.target_rep_min ?? '');
   const [rir, setRir] = useState('');
+  const [workWeight, setWorkWeight] = useState(exercise.chosen_target_load ?? '');
+  const preview = previewWorkWeight(exercise, workWeight);
+  const sets = preview ?? exercise.sets;
+  const next = preview ? sets.find(s => s.status === 'pending') : savedNext;
   if (!next) return <><h1>{exercise.name_snapshot}</h1>
     <button className="primary full" onClick={() => onResolve('completed')}>Complete exercise</button></>;
 
   const warmup = next.kind === 'warmup';
-  const group = exercise.sets.filter(s => s.kind === next.kind);
+  const group = sets.filter(s => s.kind === next.kind);
+  const weight = preview ? next.target_load : actualWeight;
+  const reps = preview ? next.target_rep_min : actualReps;
   const [cue, total] = loadCue(exercise, weight);
-  const url = `/api/sessions/${session.id}/sets/${next.id}`;
+  const url = `/api/sessions/${session.id}/sets/${savedNext.id}`;
   const exerciseUrl = `/api/sessions/${session.id}/exercises/${exercise.id}`;
   const needsTarget = !bodyweight && exercise.chosen_target_load == null && exercise.prescription.warmupEnabled &&
     !exercise.sets.some(s => s.kind === 'work' && s.status !== 'pending');
@@ -105,10 +115,10 @@ export default function SetExercise({session, exercise, next, save, onResolve}) 
       <h1>{exercise.name_snapshot}{exercise.prescription.optional && <small> · Optional</small>}</h1>
       <div className={bodyweight ? 'set-values single' : 'set-values'}>
         {!bodyweight && <>
-          <Value label={`Actual weight in ${exercise.unit_snapshot}`} unit={exercise.unit_snapshot} value={weight} onChange={setWeight}/>
+          <Value label={`Actual weight in ${exercise.unit_snapshot}`} unit={exercise.unit_snapshot} value={weight} onChange={preview ? null : setWeight}/>
           <span aria-hidden="true">×</span>
         </>}
-        <Value label="Actual reps" unit="reps" value={reps} onChange={setReps} integer/>
+        <Value label="Actual reps" unit="reps" value={reps} onChange={preview ? null : setReps} integer/>
       </div>
       <div className="load-cue">
         {needsTarget && hasWeight ?
@@ -118,11 +128,12 @@ export default function SetExercise({session, exercise, next, save, onResolve}) 
           <><strong>{cue}</strong>{total && <small>{total}</small>}</>}
       </div>
     </div>
-    <button className="primary full log-set" disabled={!valid} onClick={() => save(url + '/log', 'POST', {
+    <button className="primary full log-set" disabled={!!preview || !valid} onClick={() => save(url + '/log', 'POST', {
       actualLoad: bodyweight ? 0 : Number(weight), actualReps: Number(reps),
       rir: rir === '' ? null : Number(rir), advanceOnLastSet: true
-    })}><Check/> Log set</button>
-    {!bodyweight && <WorkWeight url={exerciseUrl} exercise={exercise} save={save} needsTarget={needsTarget}/>}
+    })}>{preview ? 'Apply work weight to log' : <><Check/> Log set</>}</button>
+    {!bodyweight && <WorkWeight url={exerciseUrl} exercise={exercise} save={save} needsTarget={needsTarget}
+      weight={workWeight} setWeight={setWorkWeight} preview={preview && next}/>}
     <details>
       <summary>Set options{rir !== '' && ` · RIR ${rir}`} &amp; history</summary>
       <label>Reps in reserve · optional
@@ -131,8 +142,8 @@ export default function SetExercise({session, exercise, next, save, onResolve}) 
           {[0,1,2,3].map(x => <option key={x}>{x}</option>)}
         </select>
       </label>
-      <button className="plain full" onClick={() => save(url + '/skip', 'POST', {advanceOnLastSet: true})}>Skip set</button>
-      {exercise.sets.map(s => <div className="setrow" key={s.id}>
+      <button className="plain full" disabled={!!preview} onClick={() => save(url + '/skip', 'POST', {advanceOnLastSet: true})}>Skip set</button>
+      {sets.map(s => <div className="setrow" key={s.id}>
         <span>{s.kind === 'warmup' ? 'Warm-up' : `Work set ${s.prescribed_set_ordinal}`}
           <small>{!bodyweight && `${s.target_load ?? '—'} ${exercise.unit_snapshot} × `}{repRange(s)} reps</small>
         </span>

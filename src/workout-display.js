@@ -1,3 +1,27 @@
+import {generateWarmups} from '../shared/warmups.js';
+
+export function previewWorkWeight(exercise, draft) {
+  const load = Number(draft);
+  const {sets, prescription} = exercise;
+  if (draft === '' || !Number.isFinite(load) || load < 0 || load === exercise.chosen_target_load ||
+      !prescription.warmupEnabled || sets.some(s => s.kind === 'work' && s.status !== 'pending')) return null;
+
+  // Match the saved ramp, including skipped warm-ups in the resolved history.
+  const resolved = sets.filter(s => s.kind === 'warmup' && s.status !== 'pending');
+  const pending = generateWarmups({
+    chosenWorkLoad: load,
+    equipmentMinimum: prescription.equipmentMin,
+    step: prescription.loadStep,
+    optionalFinalRamp: prescription.optionalFinalRamp,
+    completedWarmups: resolved
+  }).filter(row => !row.completed).map(row => ({
+    id: `preview-${row.load}`, kind: 'warmup', status: 'pending',
+    target_load: row.load, target_rep_min: row.repMin, target_rep_max: row.repMax
+  }));
+  const work = sets.filter(s => s.kind === 'work').map(s => ({...s, target_load: load}));
+  return [...resolved, ...pending, ...work];
+}
+
 export function restDisplay(deadline, now) {
   const seconds = Math.ceil((Date.parse(deadline) - now) / 1000);
   const elapsed = Math.abs(seconds);
