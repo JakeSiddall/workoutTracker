@@ -317,7 +317,36 @@ export function setTarget(db, sessionId, sxId, body) {
     const p=JSON.parse(sx.prescription_snapshot);
     db.prepare('UPDATE session_exercises SET chosen_target_load=? WHERE id=?').run(body.chosenTargetLoad,sxId);
     db.prepare("UPDATE sets SET target_load=? WHERE session_exercise_id=? AND kind='work' AND status='pending'").run(body.chosenTargetLoad,sxId);
-    rebuildPendingSets(db,sxId,p,body.chosenTargetLoad);
+    const rebuilt = rebuildPendingSets(db,sxId,p,body.chosenTargetLoad);
+    if (rebuilt && body.skipWarmups === true) {
+      db.prepare("UPDATE sets SET status='skipped' WHERE session_exercise_id=? AND kind='warmup' AND status='pending'").run(sxId);
+    }
+  });
+}
+
+export function logWarmup(db, sessionId, sxId, body) {
+  requireNumber(body.actualLoad, 'actualLoad');
+  requireNumber(body.actualReps, 'actualReps', {integer:true});
+  return mutate(db, sessionId, body, session => {
+    const exercise = db.prepare('SELECT * FROM session_exercises WHERE id=? AND session_id=?').get(sxId,sessionId);
+    if (!exercise || exercise.status !== 'pending' || exercise.sort_order !== session.active_exercise_order) {
+      throw Object.assign(new Error('Exercise is not active'), {status:409});
+    }
+    if (exercise.tracking_mode_snapshot !== 'sets' || exercise.load_basis_snapshot !== 'external_total' || exercise.exercise_id === 'goblet') {
+      throw Object.assign(new Error('Warm-ups do not apply to this exercise'), {status:400});
+    }
+    const sets = db.prepare('SELECT * FROM sets WHERE session_exercise_id=? ORDER BY sort_order DESC').all(sxId);
+    const work = sets.filter(s => s.kind === 'work');
+    if (!work.length || work.some(s => s.status !== 'pending') || sets.some(s => s.kind === 'warmup' && s.status === 'pending')) {
+      throw Object.assign(new Error('Manual warm-ups require an unstarted work set and no pending warm-ups'), {status:409});
+    }
+    // Shift from the end to keep sort_order unique and preserve every work set ID.
+    const shift = db.prepare('UPDATE sets SET sort_order=sort_order+1 WHERE id=?');
+    for (const row of work) shift.run(row.id);
+    db.prepare(`INSERT INTO sets(id,session_exercise_id,sort_order,kind,actual_load,actual_reps,status,performed_at)
+      VALUES (?,?,?,'warmup',?,?,'completed',?)`).run(uid('set'),sxId,work.at(-1).sort_order,body.actualLoad,body.actualReps,now());
+    const {restSeconds} = JSON.parse(exercise.prescription_snapshot);
+    db.prepare('UPDATE sessions SET rest_ends_at=? WHERE id=?').run(restDeadline(restSeconds),sessionId);
   });
 }
 
