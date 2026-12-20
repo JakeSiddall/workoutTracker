@@ -10,7 +10,7 @@ const start = (db, performedDate, templateId = 'strength-a') =>
   createSession(db, {...request(), performedDate, templateId, timezone: 'UTC'});
 
 function fixture(t) {
-  const db = openDatabase(':memory:');
+  const db = openDatabase(':memory:', {clock: () => new Date('2026-09-29T12:00:00Z')});
   t.after(() => db.close());
   return db;
 }

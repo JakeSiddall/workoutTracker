@@ -12,7 +12,7 @@ const rdl = session => session.exercises.find(e => e.exercise_id === 'rdl');
 const pending = exercise => exercise.sets.find(s => s.status === 'pending');
 
 function start(t) {
-  const db = openDatabase(':memory:');
+  const db = openDatabase(':memory:', {clock: () => new Date('2026-12-19T12:00:00Z')});
   t.after(() => db.close());
   const session = createSession(db, {requestId:randomUUID(), templateId:'strength-a', performedDate:'2026-12-19', timezone:'UTC'});
   const bench = session.exercises[0];

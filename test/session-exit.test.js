@@ -6,7 +6,7 @@ import {tmpdir} from 'node:os';
 import path from 'node:path';
 import Database from 'better-sqlite3';
 import {openDatabase,createSession,getSession,getToday,logSet,logHold,addReps,resolveExercise,
-  cancelSession,completeSession,saveSessionForLater,resumeSession,finalizeSavedSessions} from '../server/db.js';
+  cancelSession,completeSession,saveSessionForLater,resumeSession,finalizeExpiredSessions} from '../server/db.js';
 
 const body = session => ({requestId:randomUUID(),revision:session.revision});
 function fixture(t, {date='2026-09-05', timezone='America/Los_Angeles', at='2026-09-06T06:59:00Z', file=':memory:'}={}) {
@@ -111,7 +111,7 @@ test('expiration uses stored timezone across UTC and DST boundaries',t=>{
     const {db,session,tick}=fixture(t,{timezone:item.timezone,date:item.date,at:item.before});
     const saved=saveSessionForLater(db,session.id,body(session));
     assert.equal(getToday(db).activeSessionId,saved.id);
-    tick(item.after);finalizeSavedSessions(db);
+    tick(item.after);finalizeExpiredSessions(db);
     assert.equal(getSession(db,saved.id).status,'completed');
   }
 });
@@ -126,13 +126,43 @@ test('stale mutations cannot roll back expiration or overwrite another exit choi
   assert.equal(getSession(db,session.id).exercises[2].actual_total_reps,null);
 });
 
-test('only explicitly saved sessions expire; saving after original-day midnight finalizes immediately',t=>{
+test('an open workout expires once at local midnight and keeps every logged set and entry', t=>{
   const {db,session,tick}=fixture(t);
-  tick('2026-09-08T10:00:00Z');
-  assert.equal(getSession(db,session.id).status,'in_progress');
-  const result=saveSessionForLater(db,session.id,body(session));
-  assert.equal(result.status,'completed');
+  const first=session.exercises[0].sets[0];
+  const log={...body(session),actualLoad:45,actualReps:9};
+  const before=progress(db,logSet(db,session.id,first.id,log));
+  assert.equal(before.saved_for_later_at,null);
+  tick('2026-09-06T06:59:59.999Z');
+  assert.deepEqual(getSession(db,session.id),before);
+  tick('2026-09-06T07:00:00Z');
+  finalizeExpiredSessions(db);
+  assert.equal(db.prepare('SELECT status FROM sessions WHERE id=?').get(session.id).status,'completed');
+  const after=getSession(db,session.id);
+  assertFinal(before,after);
+  assert.equal(after.revision,before.revision+1);
+  assert.equal(after.actual_ended_at,null);
+  assert.equal(after.saved_for_later_at,null);
+  assert.deepEqual(logSet(db,session.id,first.id,log),after);
+  assert.throws(()=>saveSessionForLater(db,session.id,body(before)),e=>e.status===409&&e.current.status==='completed');
   assert.equal(getToday(db).activeSessionId,null);
+  assert.equal(getToday(db).recommendedTemplateId,'strength-c');
+  const next=createSession(db,{requestId:randomUUID(),templateId:'strength-c',performedDate:'2026-09-06',timezone:'America/Los_Angeles'});
+  assert.equal(next.status,'in_progress');
+  assert.deepEqual(getSession(db,session.id),after);
+});
+
+test('startup catches up on a workout left open during downtime without a save',t=>{
+  const directory=mkdtempSync(path.join(tmpdir(),'workout-midnight-'));
+  t.after(()=>rmSync(directory,{recursive:true,force:true}));
+  const file=path.join(directory,'test.sqlite');
+  const {db,session,clock,tick}=fixture(t,{file});
+  const before=progress(db,session);
+  db.close();
+  tick('2026-09-08T10:00:00Z');
+  const reopened=openDatabase(file,{clock});
+  t.after(()=>reopened.close());
+  assert.equal(reopened.prepare("SELECT COUNT(*) n FROM sessions WHERE status='in_progress'").get().n,0);
+  assertFinal(before,getSession(reopened,session.id));
 });
 
 test('schema migration and saved-session expiration survive restart',t=>{

@@ -5,7 +5,7 @@ import path from 'node:path';
 import { randomUUID, createHash } from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 import { generateWarmups } from '../shared/warmups.js';
-import { expireSavedSessions, finalizeSession, validateSessionCalendar } from './session-lifecycle.js';
+import { expireUnfinishedSessions, finalizeSession, validateSessionCalendar } from './session-lifecycle.js';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const now = () => new Date().toISOString();
@@ -13,7 +13,7 @@ const uid = (prefix) => `${prefix}-${randomUUID()}`;
 const json = (value) => JSON.stringify(value);
 const clocks = new WeakMap();
 const instant = db => (clocks.get(db) || (() => new Date()))();
-export const finalizeSavedSessions = db => expireSavedSessions(db, instant(db));
+export const finalizeExpiredSessions = db => expireUnfinishedSessions(db, instant(db));
 
 const exerciseSeed = [
   ['wall','Wall squat','duration','none',null,null,null,null,0,0],
@@ -63,7 +63,7 @@ export function openDatabase(filename = process.env.WORKOUT_DB || path.join(proc
   })();
   migrateSchema(db);
   seed(db);
-  finalizeSavedSessions(db);
+  finalizeExpiredSessions(db);
   db.transaction(() => {
     if (migrateSeedDefaults(db)) migrateUnstartedTrapBarSnapshots(db);
   })();
@@ -128,7 +128,7 @@ function migrateUnstartedTrapBarSnapshots(db) {
 }
 
 export function getToday(db) {
-  finalizeSavedSessions(db);
+  finalizeExpiredSessions(db);
   const templates = db.prepare('SELECT * FROM workout_templates WHERE active=1 AND archived=0 ORDER BY sort_order').all()
     .map(t => ({...t, exercises:routineRows(db,t.id).map(e => e.name)}));
   const last = db.prepare(`SELECT template_id FROM sessions WHERE status='completed' AND template_id IS NOT NULL
@@ -211,10 +211,10 @@ function rebuildPendingSets(db, sxId, p, chosenWorkLoad) {
 
 export function createSession(db, body) {
   validateSessionCalendar(body.performedDate, body.timezone);
-  finalizeSavedSessions(db);
+  finalizeExpiredSessions(db);
   return db.transaction(() => {
     const existing = db.prepare('SELECT response_json FROM mutation_requests WHERE request_id=?').get(body.requestId);
-    if (existing) return JSON.parse(existing.response_json);
+    if (existing) return replaySession(db, JSON.parse(existing.response_json));
     const active = db.prepare(`SELECT id FROM sessions WHERE status='in_progress'`).get();
     if (active) throw Object.assign(new Error('A workout is already active'), { status: 409, activeSessionId: active.id });
     const id = snapshotSession(db, body.templateId, body);
@@ -258,7 +258,7 @@ function recentWork(db, session, exercise) {
 }
 
 export function getSession(db, id) {
-  finalizeSavedSessions(db);
+  finalizeExpiredSessions(db);
   const session = db.prepare('SELECT * FROM sessions WHERE id=?').get(id);
   if (!session) return null;
   const exercises = db.prepare('SELECT * FROM session_exercises WHERE session_id=? ORDER BY sort_order').all(id).map((e) => ({
@@ -272,12 +272,19 @@ export function getSession(db, id) {
   return {...session, exercises, recentWork: recentWork(db, session, current)};
 }
 
+// An overnight retry must not reopen an expired workout in the client.
+function replaySession(db, recorded) {
+  if (recorded.status !== 'in_progress') return recorded;
+  const current = getSession(db, recorded.id);
+  return current && current.status !== 'in_progress' ? current : recorded;
+}
+
 function mutate(db, sessionId, body, action, {allowCompleted=false, actionKey=null} = {}) {
   if (typeof body.requestId !== 'string' || !body.requestId.trim() || !Number.isSafeInteger(body.revision) || body.revision < 0) {
     throw Object.assign(new Error('requestId and a nonnegative integer revision are required'), {status:400});
   }
   // Commit expiration before checking a stale writer so a 409 cannot roll it back.
-  finalizeSavedSessions(db);
+  finalizeExpiredSessions(db);
   const fingerprint = actionKey ? createHash('sha256').update(json({sessionId,actionKey,body:Object.fromEntries(Object.entries(body).sort(([a],[b])=>a.localeCompare(b)))})).digest('hex') : null;
   return db.transaction(() => {
     const prior = db.prepare(`SELECT m.*,e.request_fingerprint FROM mutation_requests m
@@ -287,7 +294,7 @@ function mutate(db, sessionId, body, action, {allowCompleted=false, actionKey=nu
       if (result.id !== sessionId || (fingerprint && prior.request_fingerprint !== fingerprint)) {
         throw Object.assign(new Error('requestId already used for another mutation'), {status:409});
       }
-      return result;
+      return replaySession(db, result);
     }
     const session = db.prepare('SELECT * FROM sessions WHERE id=?').get(sessionId);
     if (!session) throw Object.assign(new Error('Session not found'), {status:404});
@@ -458,20 +465,14 @@ export function cancelSession(db, sessionId, body) {
 }
 
 export function saveSessionForLater(db, sessionId, body) {
-  const saved = mutate(db, sessionId, body, session => {
+  return mutate(db, sessionId, body, session => {
     validateSessionCalendar(session.performed_local_date, session.timezone);
     db.prepare('UPDATE sessions SET saved_for_later_at=? WHERE id=?').run(instant(db).toISOString(), sessionId);
   }, {actionKey:'save-for-later'});
-  // A first save after midnight is immediately final, including on retries.
-  finalizeSavedSessions(db);
-  const current = getSession(db, sessionId);
-  return current.status !== 'in_progress' ? current : saved;
 }
 
 export function resumeSession(db, sessionId, body) {
-  const resumed = mutate(db, sessionId, body, () => {}, {actionKey:'resume'});
-  const current = getSession(db, sessionId);
-  return current.status !== 'in_progress' ? current : resumed;
+  return mutate(db, sessionId, body, () => {}, {actionKey:'resume'});
 }
 
 export function correctSet(db,sessionId,setId,body){requireNumber(body.actualLoad,'actualLoad');requireNumber(body.actualReps,'actualReps',{integer:true});return mutate(db,sessionId,body,()=>{const info=db.prepare("UPDATE sets SET actual_load=?,actual_reps=?,rir=? WHERE id=? AND status='completed' AND target_duration_seconds IS NULL AND session_exercise_id IN (SELECT id FROM session_exercises WHERE session_id=?)").run(body.actualLoad,body.actualReps,body.rir??null,setId,sessionId);if(!info.changes)throw Object.assign(new Error('Completed set not found'),{status:404})}, {allowCompleted:true})}

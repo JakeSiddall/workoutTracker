@@ -5,7 +5,7 @@ import {openDatabase,createSession,getSession,logSet,logHold,skipSet,completeSes
 import {lastEntry,loadCue,restDisplay,previewWorkWeight} from '../src/workout-display.js';
 
 function start(t, templateId='strength-a') {
-  const db=openDatabase(':memory:');
+  const db=openDatabase(':memory:', {clock: () => new Date('2026-09-12T12:00:00Z')});
   t.after(()=>db.close());
   const session=createSession(db,{requestId:randomUUID(),templateId,performedDate:'2026-09-12',timezone:'UTC'});
   return {db,session};

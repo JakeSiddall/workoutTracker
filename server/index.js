@@ -1,7 +1,7 @@
 import express from 'express';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { openDatabase,getToday,createSession,getSession,setTarget,updateWarmupSettings,logWarmup,logSet,logHold,skipSet,addReps,undoReps,correctTotal,resolveExercise,completeSession,correctSet,cancelSession,saveSessionForLater,resumeSession,finalizeSavedSessions } from './db.js';
+import { openDatabase,getToday,createSession,getSession,setTarget,updateWarmupSettings,logWarmup,logSet,logHold,skipSet,addReps,undoReps,correctTotal,resolveExercise,completeSession,correctSet,cancelSession,saveSessionForLater,resumeSession,finalizeExpiredSessions } from './db.js';
 
 const app=express(); const db=openDatabase();
 app.use((req,res,next)=>{
@@ -49,8 +49,15 @@ app.use((err,_req,res,_next)=>{console.error(err);const body={error:err.message}
 const dist=path.resolve(path.dirname(fileURLToPath(import.meta.url)),'../dist');
 app.use(express.static(dist)); app.get('/{*splat}',(_req,res,next)=>res.sendFile(path.join(dist,'index.html'),e=>e&&next()));
 const port=Number(process.env.PORT||3001); const host=process.env.HOST||'127.0.0.1'; const server=app.listen(port,host,()=>console.log(`Workout Tracker API http://${host}:${port}`));
-const expirationTimer = setInterval(() => {
-  try { finalizeSavedSessions(db); } catch (error) { console.error('Saved workout expiration failed', error); }
-}, 30000);
-expirationTimer.unref();
-process.on('SIGTERM',()=>{clearInterval(expirationTimer);server.close(()=>db.close())});
+// Align to wall-clock minutes so local midnight isn't offset by server uptime.
+let expirationTimer;
+function scheduleExpiration() {
+  expirationTimer = setTimeout(() => {
+    try { finalizeExpiredSessions(db); }
+    catch (error) { console.error('Workout expiration failed', error); }
+    scheduleExpiration();
+  }, 60_000 - Date.now() % 60_000);
+  expirationTimer.unref();
+}
+scheduleExpiration();
+process.on('SIGTERM',()=>{clearTimeout(expirationTimer);server.close(()=>db.close())});
