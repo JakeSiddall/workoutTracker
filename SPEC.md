@@ -45,7 +45,7 @@ Deferred: HealthKit companion, automatic Strava import, coaching chatbot, automa
 - Return to the top after a successful log. Show the last actuals, a large countdown on white, the upcoming lift and set number, rep range, editable weight and reps, and a single primary “Log set” button. Hide secondary controls in disclosures below the button.
 - Use the exercise's configured rest period. Pull-up “Add reps” starts the same countdown. Calculate from the saved deadline on every tick and on return to the page. At zero show “Rest target reached”, then “Past rest target” with negative elapsed time. Logging works at any time. Omit the clock when there is no deadline.
 - Compare the current input with the last actual weight from this exercise. For example, after 70 lb on a barbell, 100 lb shows “+15 lb per side” and “+30 lb total”. Show “Same weight” when equal. Respect the load basis and omit comparisons across exercises or unknown loads.
-- If a work target is missing, enter the weight once and optionally generate warm-ups before logging work. On later untargeted work sets, prefill the last actual work weight for confirmation. Bodyweight push-ups require only reps. Timed holds require seconds.
+- If warm-ups are enabled and a work target is missing, show work-weight setup before the first work set. Preview the ramp and allow starting warm-ups or going straight to work sets. Keep Warm-up settings at the same level as Work weight. On later untargeted work sets, prefill the last actual work weight for confirmation. Bodyweight push-ups require only reps. Timed holds require seconds.
 
 Acceptance walkthrough on iPhone Safari
 
@@ -143,6 +143,7 @@ Reuse the existing tracker workbook's approximate ramp: equipment minimum × 8�
 - Before an exercise starts, generate its warm-up rows. On target change, keep completed warm-ups and regenerate pending ramps above the last completed warm-up load but below the new chosen work weight. If no such ramp remains, show the work sets; never invent a descending warm-up path.
 - After a work set is logged, changing the chosen weight updates remaining work targets but does not automatically insert another warm-up sequence.
 - Warm-ups can be skipped or their actuals corrected. They never count toward work progression or reported work-set volume.
+- Before work starts, a manual warm-up can be logged whenever no generated warm-up is pending, even without a work target. Preserve those actuals when generating the remaining ramp.
 - Bench at 145 with minimum 45, step 5, optional ramp on: 45 × 8–10; 70 × 5; 100 × 3; 125 × 1–2. At a chosen 135: 45; 65; 95; 115 with the same rep prescriptions.
 - No automatic weighted ramp for total-reps bodyweight exercises or timed PT. Accessories default to warm-up off; simple ramp can be enabled when equipment is defined.
 - Loaded compound exercises with confirmed equipment settings default to warm-ups on. Pull-ups and calf raises remain off by default. This is an editable app default, not a claim that those movements never need preparation.

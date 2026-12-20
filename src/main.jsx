@@ -126,7 +126,7 @@ function Workout({initial,onDone}){
     inFlight.current=true;setBusy(true);setError('');
     try{
       const updated=await api(url,{method,body:JSON.stringify({requestId:requestId(),revision:session.revision,...body})});
-      if(body.advanceOnLastSet || updated.active_exercise_order!==session.active_exercise_order) {
+      if(body.advanceOnLastSet || body.chosenTargetLoad != null || updated.active_exercise_order!==session.active_exercise_order) {
         setSettling(true);
       }
       window.scrollTo(0,0);
