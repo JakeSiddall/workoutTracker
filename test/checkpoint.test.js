@@ -8,7 +8,7 @@ import { openDatabase,getToday,createSession,getSession,setTarget,logSet,addReps
 const rid=(()=>{let i=0;return()=>`request-${++i}`})();
 test('JAK-6 complete Strength A persists exact snapshots and actuals',()=>{
   const dir=fs.mkdtempSync(path.join(os.tmpdir(),'workout-jak6-')); const file=path.join(dir,'test.sqlite');
-  let db=openDatabase(file);
+  let db=openDatabase(file, {clock: () => new Date('2026-09-05T12:00:00Z')});
   const today=getToday(db); assert.equal(today.recommendedTemplateId,'strength-a'); assert.deepEqual(today.templates.map(t=>t.id),['strength-a','strength-c']);
   const createRequest=rid();
   let s=createSession(db,{requestId:createRequest,templateId:'strength-a',performedDate:'2026-09-05',timezone:'America/Los_Angeles'});
@@ -47,7 +47,7 @@ test('JAK-6 complete Strength A persists exact snapshots and actuals',()=>{
   const pt=s.exercises[3];s=resolveExercise(db,s.id,pt.id,{requestId:rid(),revision:s.revision},'completed');assert.equal(s.exercises[3].actual_duration_seconds,null);
   const calf=s.exercises[5];s=resolveExercise(db,s.id,calf.id,{requestId:rid(),revision:s.revision},'skipped');
   s=completeSession(db,s.id,{requestId:rid(),revision:s.revision});assert.equal(s.status,'completed');
-  db.close(); db=openDatabase(file); let reopened=getSession(db,s.id);
+  db.close(); db=openDatabase(file, {clock: () => new Date('2026-09-05T12:00:00Z')}); let reopened=getSession(db,s.id);
   assert.equal(reopened.exercises[0].sets.find(x=>x.id===work1.id).actual_load,145);assert.equal(reopened.exercises[0].sets.find(x=>x.id===work2.id).actual_reps,4);assert.equal(reopened.exercises[2].actual_total_reps,14);
-  reopened=correctSet(db,reopened.id,work2.id,{requestId:rid(),revision:reopened.revision,actualLoad:132.5,actualReps:4});db.close();db=openDatabase(file);assert.equal(getSession(db,s.id).exercises[0].sets.find(x=>x.id===work2.id).actual_load,132.5);db.close();fs.rmSync(dir,{recursive:true,force:true});
+  reopened=correctSet(db,reopened.id,work2.id,{requestId:rid(),revision:reopened.revision,actualLoad:132.5,actualReps:4});db.close();db=openDatabase(file, {clock: () => new Date('2026-09-05T12:00:00Z')});assert.equal(getSession(db,s.id).exercises[0].sets.find(x=>x.id===work2.id).actual_load,132.5);db.close();fs.rmSync(dir,{recursive:true,force:true});
 });

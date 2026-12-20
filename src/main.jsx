@@ -141,7 +141,7 @@ function Workout({initial,onDone}){
   function resolve(status,extra={}){
     return save(`/api/sessions/${session.id}/exercises/${current.id}/${status==='skipped'?'skip':'complete'}`,'POST',extra);
   }
-  // Refresh on foregrounding and across midnight so an expired saved workout closes.
+  // Refresh on foregrounding and across midnight so an expired workout closes.
   useEffect(()=>{
     let disposed=false;
     const refresh=async()=>{

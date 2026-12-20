@@ -15,7 +15,7 @@ const removeTemporaryDatabase = ({directory}) => fs.rmSync(directory,{recursive:
 
 test('trap-bar settings generate ramps, preserve resolved sets, and persist for future sessions',()=>{
   const temporary=temporaryDatabase('workout-jak14-settings-');
-  let db=openDatabase(temporary.filename);
+  let db=openDatabase(temporary.filename, {clock: () => new Date('2026-09-05T12:00:00Z')});
   let session=createSession(db,{requestId:request(),templateId:'strength-c',performedDate:'2026-09-05',timezone:'America/Los_Angeles'});
   let trap=session.exercises.find((exercise)=>exercise.exercise_id==='trapbar');
   assert.equal(trap.name_snapshot,'Trap-bar squat');
@@ -44,7 +44,7 @@ test('trap-bar settings generate ramps, preserve resolved sets, and persist for 
 
   session=completeSession(db,session.id,{requestId:request(),revision:session.revision});
   db.close();
-  db=openDatabase(temporary.filename);
+  db=openDatabase(temporary.filename, {clock: () => new Date('2026-09-05T12:00:00Z')});
   const defaults=db.prepare("SELECT name,bar_weight,equipment_min,load_step,warmup_default,optional_final_ramp FROM exercises WHERE id='trapbar'").get();
   assert.deepEqual(defaults,{name:'Trap-bar squat',bar_weight:52,equipment_min:72,load_step:10,warmup_default:1,optional_final_ramp:1});
   let future=createSession(db,{requestId:request(),templateId:'strength-c',performedDate:'2026-09-06',timezone:'America/Los_Angeles'});
@@ -76,7 +76,7 @@ for (const variant of ['legacy','custom-snapshot','custom-equipment','started','
   const beforeSets=legacy.prepare("SELECT * FROM sets WHERE session_exercise_id='active-trap' ORDER BY sort_order").all();
   legacy.close();
 
-  let db=openDatabase(temporary.filename);
+  let db=openDatabase(temporary.filename, {clock: () => new Date('2026-09-05T12:00:00Z')});
   assert.ok(db.prepare("PRAGMA table_info('exercises')").all().some((column)=>column.name==='bar_weight'));
   if (variant!=='custom-equipment') assert.deepEqual(db.prepare("SELECT name,bar_weight,equipment_min,warmup_default,optional_final_ramp FROM exercises WHERE id='trapbar'").get(),{name:'Trap-bar squat',bar_weight:52,equipment_min:72,warmup_default:1,optional_final_ramp:1});
   const historic=getSession(db,'historic').exercises[0];
@@ -96,14 +96,14 @@ for (const variant of ['legacy','custom-snapshot','custom-equipment','started','
   }
   const beforeReopen=getSession(db,'active');
   db.close();
-  db=openDatabase(temporary.filename);
+  db=openDatabase(temporary.filename, {clock: () => new Date('2026-09-05T12:00:00Z')});
   assert.deepEqual(getSession(db,'active'),beforeReopen);
   db.close();
   removeTemporaryDatabase(temporary);
 });
 
 test('skipped and completed targets and actuals survive recalculation; skipped work blocks ramps',()=>{
-  const db=openDatabase(':memory:');
+  const db=openDatabase(':memory:', {clock: () => new Date('2026-09-05T12:00:00Z')});
   let session=createSession(db,{requestId:request(),templateId:'strength-c',performedDate:'2026-09-06',timezone:'America/Los_Angeles'});
   const id=session.exercises.find(x=>x.exercise_id==='trapbar').id;
   const trap=()=>session.exercises.find(x=>x.id===id);

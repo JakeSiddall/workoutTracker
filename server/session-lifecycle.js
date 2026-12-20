@@ -31,10 +31,10 @@ export function finalizeSession(db, sessionId, endedAt) {
     .run(endedAt, sessionId);
 }
 
-export function expireSavedSessions(db, instant) {
+export function expireUnfinishedSessions(db, instant) {
   return db.transaction(() => {
     const sessions = db.prepare(`SELECT * FROM sessions
-      WHERE status='in_progress' AND saved_for_later_at IS NOT NULL`).all();
+      WHERE status='in_progress'`).all();
     for (const session of sessions) {
       validateSessionCalendar(session.performed_local_date, session.timezone);
       if (localDate(instant, session.timezone) <= session.performed_local_date) continue;

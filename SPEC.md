@@ -38,6 +38,7 @@ Deferred: HealthKit companion, automatic Strava import, coaching chatbot, automa
 - PT uses a duration range and a Done/Skip control; actual duration is optional. No pain diagnosis or automatic load algorithm for PT.
 - During a live workout, “Log set” records actual performance and advances directly to the next pending set or exercise. The final log of an exercise and the advance commit together. “Finish workout” remains explicit. A rejected log keeps entered values and any running countdown in place.
 - While resting, Jake can lower the chosen weight for all remaining work sets. Keep completed actuals and targets unchanged, and do not insert new warm-ups after work has begun. Editing only a set's actual weight does not silently change future targets.
+- At midnight in the workout’s stored timezone, automatically submit any unfinished workout, including one left open without saving. Preserve all logged sets and entries, skip pending work, clear the rest timer and keep the original workout date. Leave the actual end time unknown. Catch up after downtime before serving or modifying workout data.
 - Finish shows what was actually logged, including skipped/unknown items. No per-exercise accept/reject recommendation workflow.
 
 #### Option A · One-screen rest and logging
