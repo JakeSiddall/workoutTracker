@@ -134,3 +134,10 @@ CREATE TABLE IF NOT EXISTS app_settings (
   id INTEGER PRIMARY KEY CHECK (id = 1),
   active_plan_label TEXT NOT NULL DEFAULT 'A / C rotation'
 );
+
+CREATE TABLE IF NOT EXISTS quad_stretches (
+  day TEXT NOT NULL,
+  slot INTEGER NOT NULL CHECK (slot BETWEEN 1 AND 3),
+  logged_at TEXT NOT NULL,
+  PRIMARY KEY (day, slot)
+);

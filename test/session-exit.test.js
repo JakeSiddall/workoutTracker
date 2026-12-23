@@ -54,7 +54,7 @@ test('cancel retains audit data but never contributes to completed history or ro
   assert.equal(cancelled.status,'abandoned');
   assert.deepEqual(cancelled.exercises,before.exercises);
   assert.equal(getToday(db).activeSessionId,null);
-  assert.equal(getToday(db).recommendedTemplateId,'strength-a');
+  assert.equal(getToday(db).recommendedTemplateId,'flex-a');
   assert.equal(db.prepare("SELECT COUNT(*) n FROM sessions WHERE status='completed'").get().n,0);
   assert.deepEqual(cancelSession(db,before.id,request),cancelled);
   assert.throws(()=>completeSession(db,before.id,body(cancelled)),e=>e.status===409);
@@ -71,7 +71,7 @@ test('end submits partial progress, preserves exact confirmed records, and skips
   assertFinal(before,ended);
   assert.equal(ended.revision,before.revision+1);
   assert.deepEqual(completeSession(db,before.id,request),ended);
-  assert.equal(getToday(db).recommendedTemplateId,'strength-c');
+  assert.equal(getToday(db).recommendedTemplateId,'flex-b');
   assert.throws(()=>cancelSession(db,before.id,request),e=>e.status===409);
 });
 
@@ -96,7 +96,7 @@ test('save retains focus, timer, undo entries, and original day across same-day 
   assert.equal(expired.actual_ended_at,null,'background finalization does not invent an exercise end time');
   assert.equal(expired.revision,resumed.revision+1);
   assert.equal(getToday(db).activeSessionId,null);
-  assert.equal(getToday(db).recommendedTemplateId,'strength-c');
+  assert.equal(getToday(db).recommendedTemplateId,'flex-b');
   assert.equal(getSession(db,saved.id).revision,expired.revision,'expiration runs once');
   assert.equal(saveSessionForLater(db,saved.id,request).status,'completed','retry cannot revive expired session');
   assert.throws(()=>resumeSession(db,saved.id,body(resumed)),e=>e.status===409&&e.current.status==='completed');
@@ -145,7 +145,7 @@ test('an open workout expires once at local midnight and keeps every logged set 
   assert.deepEqual(logSet(db,session.id,first.id,log),after);
   assert.throws(()=>saveSessionForLater(db,session.id,body(before)),e=>e.status===409&&e.current.status==='completed');
   assert.equal(getToday(db).activeSessionId,null);
-  assert.equal(getToday(db).recommendedTemplateId,'strength-c');
+  assert.equal(getToday(db).recommendedTemplateId,'flex-b');
   const next=createSession(db,{requestId:randomUUID(),templateId:'strength-c',performedDate:'2026-09-06',timezone:'America/Los_Angeles'});
   assert.equal(next.status,'in_progress');
   assert.deepEqual(getSession(db,session.id),after);

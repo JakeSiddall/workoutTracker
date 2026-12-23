@@ -1,4 +1,5 @@
 import React,{useEffect,useMemo,useRef,useState} from 'react';
+import Today from './Today.jsx';
 import ExitWorkout from './exit-workout.js';
 import {createRoot} from 'react-dom/client';
 import {WeightChart} from './RecentWork.jsx';
@@ -8,8 +9,6 @@ import './styles.css';
 
 const requestId=()=>crypto.randomUUID();
 async function api(url,options={}){const r=await fetch(url,{headers:{'content-type':'application/json'},...options});const data=await r.json();if(!r.ok)throw Object.assign(new Error(data.error||'Request failed'),{data});return data}
-function Today({today,onStart,onResume}){const [selected,setSelected]=useState(today.recommendedTemplateId);const t=today.templates.find(x=>x.id===selected);return <main><p className="eyebrow">A / C rotation</p><h1>Today</h1><p className="muted">Next in your rotation: {today.templates.find(x=>x.id===today.recommendedTemplateId)?.name}</p>{today.activeSessionId?<button className="primary full" onClick={()=>onResume(today.activeSessionId)}>Resume workout</button>:<><label>Workout<select value={selected} onChange={e=>setSelected(e.target.value)}>{today.templates.map(x=><option key={x.id} value={x.id}>{x.name}{x.id===today.recommendedTemplateId?' · recommended':''}</option>)}</select></label><section className="card"><h2>{t.name}</h2>{t.exercises.map((x,i)=><div className="rule" key={x}>{i+1}. {x}</div>)}</section><button className="primary full" onClick={()=>onStart(selected)}>Start workout</button></>}</main>}
-
 function Timer({deadline}) {
   const [now,setNow]=useState(Date.now);
   useEffect(()=>{
@@ -77,7 +76,7 @@ function Pullups({session,exercise,save,onResolve}) {
         actualTotalReps:Number(total),actualAddedLoad:Number(load)
       })}>Save correction</button>
     </details>
-    <button className="full" onClick={()=>onResolve('completed')}>Finish pull-ups · I’m done</button>
+    <button className="full" onClick={()=>onResolve('completed')}>Finish {exercise.name_snapshot.toLowerCase()} · I’m done</button>
   </>;
 }
 
@@ -196,7 +195,19 @@ function App(){
   const [session,setSession]=useState(null);
   const [error,setError]=useState('');
   const [notice,setNotice]=useState('');
-  async function loadToday(){setToday(await api('/api/today'));}
+  const latestRead=useRef(0);
+  const timezone=()=>Intl.DateTimeFormat().resolvedOptions().timeZone;
+  async function loadToday(){
+    const seq=++latestRead.current;
+    const result=await api('/api/today?timezone='+encodeURIComponent(timezone()));
+    if(seq===latestRead.current)setToday(result);
+  }
+  async function stretch(slot,done){
+    await api('/api/quad-stretches',{method:'PUT',body:JSON.stringify({
+      requestId:requestId(),day:today.date,timezone:timezone(),slot,done
+    })});
+    await loadToday();
+  }
   async function home(result){
     setSession(null);setToday(null);
     setNotice(result?.status==='abandoned'?'Workout cancelled.':result?.status==='completed'?'Workout submitted.':result?.saved_for_later_at?'Saved for later. Resume today.':'');
@@ -218,12 +229,12 @@ function App(){
       if(resumed.status==='in_progress'){setSession(resumed);setNotice('');}else await home(resumed);
     }catch(e){if(e.data?.current?.status!=='in_progress'&&e.data?.current)await home(e.data.current);else setError(e.message);}
   }
-  async function start(templateId){
-    try{const x=await api('/api/sessions',{method:'POST',body:JSON.stringify({requestId:requestId(),templateId,performedDate:new Date().toLocaleDateString('en-CA'),timezone:Intl.DateTimeFormat().resolvedOptions().timeZone})});setSession(x);setNotice('');}catch(e){setError(e.message);}
+  async function start(templateId,express){
+    try{const x=await api('/api/sessions',{method:'POST',body:JSON.stringify({requestId:requestId(),templateId,express,performedDate:new Date().toLocaleDateString('en-CA'),timezone:timezone()})});setSession(x);setNotice('');}catch(e){setError(e.message);}
   }
   if(error)return <main><h1>Workout Tracker</h1><p className="error">{error}</p><button onClick={()=>location.reload()}>Retry</button></main>;
   if(session?.status==='in_progress')return <Workout initial={session} onDone={home}/>;
   if(!today)return <main><p>Loading…</p></main>;
-  return <>{notice&&<p className="home-notice" role="status">{notice}</p>}<Today key={`${today.activeSessionId}:${today.recommendedTemplateId}`} today={today} onStart={start} onResume={open}/></>;
+  return <>{notice&&<p className="home-notice" role="status">{notice}</p>}<Today key={`${today.date}:${today.activeSessionId}:${today.recommendedTemplateId}`} today={today} onStart={start} onResume={open} onStretch={stretch}/></>;
 }
 createRoot(document.getElementById('root')).render(<App/>);

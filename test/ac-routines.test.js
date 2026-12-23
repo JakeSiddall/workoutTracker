@@ -9,13 +9,13 @@ import {openDatabase,createSession,getSession,getToday,logHold,logSet,skipSet,se
 const body=s=>({requestId:randomUUID(),revision:s.revision});
 const start=(db,id)=>createSession(db,{requestId:randomUUID(),templateId:id,performedDate:'2026-09-12',timezone:'UTC'});
 const clock=()=>new Date('2026-09-12T12:00:00Z');
-for(const id of ['strength-a','strength-c']) test(`${id} prospective order and prescriptions`,()=>{
+for(const id of ['strength-a','strength-c']) test(`${id} legacy client order and prescriptions`,()=>{
   const db=openDatabase(':memory:',{clock});
   db.prepare("UPDATE template_exercises SET total_rep_target=25 WHERE id='a-pullups'").run();
   const s=start(db,id);
   const expected=id==='strength-a'?['bench','rdl','pullups','wall','goblet','calf']:['wall','goblet','trapbar','ohp','row','hip','pushups'];
   assert.deepEqual(s.exercises.map(e=>e.exercise_id),expected);
-  assert.deepEqual(getToday(db).templates.find(t=>t.id===id).exercises,s.exercises.map(e=>e.name_snapshot));
+  assert.ok(!getToday(db).templates.some(t=>t.id===id),'legacy templates stay out of the active picker');
   for(const e of s.exercises) {
     const expectedRx={bench:[3,5,6],rdl:[3,6,8],goblet:[3,8,12],calf:[2,10,15],trapbar:[3,5,6],ohp:[3,5,6],row:[3,6,8],hip:[2,8,12],pushups:[2,8,15]}[e.exercise_id];
     if(expectedRx) assert.deepEqual([e.prescription.workSetCount,e.prescription.repMin,e.prescription.repMax],expectedRx);

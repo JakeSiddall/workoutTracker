@@ -1,7 +1,7 @@
 import express from 'express';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { openDatabase,getToday,createSession,getSession,setTarget,updateWarmupSettings,logWarmup,logSet,logHold,skipSet,addReps,undoReps,correctTotal,resolveExercise,completeSession,correctSet,cancelSession,saveSessionForLater,resumeSession,finalizeExpiredSessions } from './db.js';
+import { openDatabase,getToday,setStretch,createSession,getSession,setTarget,updateWarmupSettings,logWarmup,logSet,logHold,skipSet,addReps,undoReps,correctTotal,resolveExercise,completeSession,correctSet,cancelSession,saveSessionForLater,resumeSession,finalizeExpiredSessions } from './db.js';
 
 const app=express(); const db=openDatabase();
 app.use((req,res,next)=>{
@@ -26,7 +26,8 @@ app.get('/api/health',(_req,res)=>{
     res.status(503).json({ok:false,database:false});
   }
 });
-app.get('/api/today',(_req,res)=>res.json(getToday(db)));
+app.get('/api/today',(req,res)=>res.json(getToday(db,req.query.timezone)));
+app.put('/api/quad-stretches',(req,res)=>res.json(setStretch(db,req.body)));
 app.post('/api/sessions',asyncRoute((req,res)=>res.status(201).json(createSession(db,req.body))));
 app.get('/api/sessions/:id',(req,res)=>{const x=getSession(db,req.params.id);x?res.json(x):res.status(404).json({error:'Session not found'})});
 app.patch('/api/sessions/:id/exercises/:exerciseId/target',asyncRoute((req,res)=>res.json(setTarget(db,req.params.id,req.params.exerciseId,req.body))));
