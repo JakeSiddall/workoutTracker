@@ -51,7 +51,7 @@ export function loadCue(exercise, weight) {
 export function lastEntry(exercises) {
   for (const exercise of exercises.toReversed()) {
     const batch = exercise.pullupEntries.at(-1);
-    if (batch) return `${batch.reps} pull-ups`;
+    if (batch) return `${batch.reps} ${exercise.name_snapshot.toLowerCase()}`;
     const set = exercise.sets.findLast(s => s.status === 'completed');
     if (!set) continue;
     if (set.actual_duration_seconds != null) return `${set.actual_duration_seconds} sec`;

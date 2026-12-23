@@ -29,11 +29,16 @@ test('server readiness and browser mutation boundary', async () => {
     assert.deepEqual(await (await fetch(`${base}/api/health`)).json(), {ok:true,database:true});
     // Use today's date in the stored timezone so this HTTP test is calendar-independent.
     const today=new Date().toLocaleDateString('en-CA',{timeZone:'America/Los_Angeles'});
-    const create = (headers) => fetch(`${base}/api/sessions`, {method:'POST', headers, body:JSON.stringify({requestId:'http-test',templateId:'strength-c',performedDate:today,timezone:'America/Los_Angeles'})});
+    const create = (headers) => fetch(`${base}/api/sessions`, {method:'POST', headers, body:JSON.stringify({requestId:'http-test',templateId:'flex-b',performedDate:today,timezone:'America/Los_Angeles'})});
     assert.equal((await create({'content-type':'application/json',origin:'https://untrusted.example'})).status,403);
     assert.equal((await create({'content-type':'text/plain',origin:'https://lift.jakesiddall.com'})).status,415);
     assert.equal((await create({'content-type':'application/json',origin:'https://lift.jakesiddall.com','sec-fetch-site':'cross-site'})).status,403);
     const headers={'content-type':'application/json',origin:'https://lift.jakesiddall.com'};
+    const stretch = custom => fetch(base+'/api/quad-stretches',{method:'PUT',headers:custom,
+      body:JSON.stringify({day:today,timezone:'America/Los_Angeles',slot:1,done:true,requestId:'stretch'})});
+    assert.equal((await stretch({...headers,origin:'https://untrusted.example'})).status,403);
+    assert.equal((await stretch(headers)).status,200);
+    assert.deepEqual((await (await fetch(base+'/api/today?timezone=America%2FLos_Angeles')).json()).stretches,[1]);
     const created=await create(headers);
     assert.equal(created.status,201);
     let session=await created.json();
@@ -58,9 +63,10 @@ test('server readiness and browser mutation boundary', async () => {
     assert.equal(cancelled.status,200);
     assert.equal((await cancelled.json()).status,'abandoned');
     assert.equal((await (await mutation('cancel',cancelBody)).json()).status,'abandoned');
-    assert.equal((await (await fetch(`${base}/api/today`)).json()).recommendedTemplateId,'strength-a');
-    session=await (await fetch(`${base}/api/sessions`,{method:'POST',headers,body:JSON.stringify({requestId:'http-new',templateId:'strength-a',performedDate:today,timezone:'America/Los_Angeles'})})).json();
-    const work=session.exercises[0].sets.find(row=>row.kind==='work');
+    assert.equal((await (await fetch(`${base}/api/today`)).json()).recommendedTemplateId,'flex-a');
+    session=await (await fetch(`${base}/api/sessions`,{method:'POST',headers,body:JSON.stringify({requestId:'http-new',templateId:'flex-a',express:true,performedDate:today,timezone:'America/Los_Angeles'})})).json();
+    assert.equal(session.template_name_snapshot,'Strength A · Express');
+    const work=session.exercises[2].sets.find(row=>row.kind==='work');
     const logged=await fetch(`${base}/api/sessions/${session.id}/sets/${work.id}/log`,{method:'POST',headers,body:JSON.stringify({requestId:'http-log',revision:session.revision,actualLoad:125,actualReps:4})});
     assert.equal(logged.status,200);session=await logged.json();
     const staleRevision=session.revision;
@@ -72,11 +78,11 @@ test('server readiness and browser mutation boundary', async () => {
     const endBody={requestId:'http-end',revision:session.revision};
     session=await (await mutation('complete',endBody)).json();
     assert.equal(session.status,'completed');
-    assert.equal(session.exercises[0].sets.find(row=>row.id===work.id).actual_reps,4);
+    assert.equal(session.exercises[2].sets.find(row=>row.id===work.id).actual_reps,4);
     assert.ok(session.exercises.flatMap(exercise=>exercise.sets).every(row=>row.status!=='pending'));
     assert.equal((await (await mutation('complete',endBody)).json()).revision,session.revision);
     assert.equal((await mutation('resume',{requestId:'http-resume-ended',revision:session.revision})).status,409);
-    assert.equal((await (await fetch(`${base}/api/today`)).json()).recommendedTemplateId,'strength-c');
+    assert.equal((await (await fetch(`${base}/api/today`)).json()).recommendedTemplateId,'flex-b');
   } finally {
     const stopped = once(server, 'exit');
     server.kill('SIGTERM');

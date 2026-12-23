@@ -1,3 +1,4 @@
+import {flexiblePlanLabel, installPlan, supportsExpress, expressRows, planProgress, calendarDay, recordStretch} from './flexible-plan.js';
 import { prospectiveRoutine } from './ac-routines.js';
 import Database from 'better-sqlite3';
 import fs from 'node:fs';
@@ -16,6 +17,9 @@ const instant = db => (clocks.get(db) || (() => new Date()))();
 export const finalizeExpiredSessions = db => expireUnfinishedSessions(db, instant(db));
 
 const exerciseSeed = [
+  ['close-grip','Close-grip bench press','sets','external_total','lb',45,45,5,1,1],
+  ['chinups','Chin-ups','total_reps','added_bodyweight','lb',null,0,5,0,0],
+  ['knee-raise','Hanging knee raises','sets','none',null,null,null,null,0,0],
   ['wall','Wall squat','duration','none',null,null,null,null,0,0],
   ['goblet','Goblet squat','sets','external_total','lb',null,null,null,0,0],
   ['bench','Bench press','sets','external_total','lb',45,45,5,1,1],
@@ -66,6 +70,7 @@ export function openDatabase(filename = process.env.WORKOUT_DB || path.join(proc
   finalizeExpiredSessions(db);
   db.transaction(() => {
     if (migrateSeedDefaults(db)) migrateUnstartedTrapBarSnapshots(db);
+    installPlan(db);
   })();
   return db;
 }
@@ -81,7 +86,7 @@ function migrateSchema(db) {
 
 function seed(db) {
   const tx = db.transaction(() => {
-    db.prepare('INSERT OR IGNORE INTO app_settings(id) VALUES (1)').run();
+    db.prepare('INSERT OR IGNORE INTO app_settings(id,active_plan_label) VALUES (1,?)').run(flexiblePlanLabel);
     const insertExercise = db.prepare(`INSERT OR IGNORE INTO exercises
       (id,name,tracking_mode,load_basis,unit,bar_weight,equipment_min,load_step,warmup_default,optional_final_ramp)
       VALUES (?,?,?,?,?,?,?,?,?,?)`);
@@ -127,35 +132,56 @@ function migrateUnstartedTrapBarSnapshots(db) {
   }
 }
 
-export function getToday(db) {
+export function getToday(db, timezone='America/Los_Angeles') {
   finalizeExpiredSessions(db);
-  const templates = db.prepare('SELECT * FROM workout_templates WHERE active=1 AND archived=0 ORDER BY sort_order').all()
-    .map(t => ({...t, exercises:routineRows(db,t.id).map(e => e.name)}));
-  const last = db.prepare(`SELECT template_id FROM sessions WHERE status='completed' AND template_id IS NOT NULL
-    ORDER BY COALESCE(performed_at_utc, performed_local_date) DESC, created_at DESC LIMIT 1`).get();
-  const active = db.prepare(`SELECT id FROM sessions WHERE status='in_progress'`).get();
-  const idx = last ? templates.findIndex((t) => t.id === last.template_id) : -1;
-  return { templates, recommendedTemplateId: templates[(idx + 1) % templates.length]?.id, activeSessionId: active?.id ?? null };
+  const date = calendarDay(instant(db),timezone);
+  // Resolve the original default at read time to preserve every pre-upgrade row.
+  const label = db.prepare('SELECT active_plan_label FROM app_settings WHERE id=1').get().active_plan_label;
+  const templates = db.prepare(`SELECT * FROM workout_templates WHERE active=1 AND archived=0
+    AND plan_label=? ORDER BY sort_order`).all(label==='A / C rotation' ? flexiblePlanLabel : label)
+    .map(t => {
+      const rows = routineRows(db,t.id);
+      const preview = items => items.map(e=>({name:e.name,sets:e.work_set_count,
+        min:e.rep_min,max:e.rep_max,hold:e.duration_min_seconds,total:e.total_rep_target,optional:e.exercise_id==='pushups'}));
+      return {...t,exercises:rows.map(e=>e.name),full:preview(rows),
+        express:supportsExpress(t.id) ? preview(expressRows(rows)) : null};
+    });
+  const progress = planProgress(db,date);
+  const active = db.prepare(`SELECT id,template_name_snapshot FROM sessions WHERE status='in_progress'`).get();
+  const recommended = templates.find(t=>t.id===progress.recommendedTemplateId) ?? templates[0];
+  return {...progress, templates, recommendedTemplateId:recommended?.id, activeSessionId:active?.id ?? null,
+    activeName:active?.template_name_snapshot ?? null};
+}
+
+export function setStretch(db, body) {
+  return recordStretch(db,instant(db),body);
 }
 
 function routineRows(db, templateId) {
   const rows = db.prepare(`SELECT te.*, e.name, e.tracking_mode, e.load_basis, e.unit, e.bar_weight, e.equipment_min, e.load_step
     FROM template_exercises te JOIN exercises e ON e.id=te.exercise_id WHERE te.template_id=? ORDER BY te.sort_order`).all(templateId);
+  if (!rows.some(row=>row.exercise_id==='pt')) return rows;
   return prospectiveRoutine(rows, templateId, Object.fromEntries(
     db.prepare("SELECT * FROM exercises WHERE id IN ('wall','goblet')").all().map(e => [e.id,e])));
 }
 
 function snapshotSession(db, templateId, body) {
-  const template = db.prepare('SELECT * FROM workout_templates WHERE id=? AND active=1').get(templateId);
+  const template = db.prepare('SELECT * FROM workout_templates WHERE id=? AND active=1 AND archived=0').get(templateId);
   if (!template) throw Object.assign(new Error('Unknown active template'), { status: 400 });
-  const rows = routineRows(db, templateId);
+  if ((body.express !== undefined && typeof body.express !== 'boolean') ||
+      (body.express && !supportsExpress(templateId))) {
+    throw Object.assign(new Error('Invalid express workout'), {status:400});
+  }
+  const full = routineRows(db, templateId);
+  const rows = body.express ? expressRows(full) : full;
+  const name = body.express ? template.name+' · Express' : template.name;
   const sessionId = uid('session');
   const stamp = now();
   db.prepare(`INSERT INTO sessions(id,template_id,template_name_snapshot,performed_local_date,performed_at_utc,timezone,time_precision,actual_started_at,status,entry_source,created_at,updated_at)
-    VALUES (?,?,?,?,?,?,?,?, 'in_progress','live',?,?)`).run(sessionId, templateId, template.name, body.performedDate, stamp, body.timezone, 'datetime', stamp, stamp, stamp);
+    VALUES (?,?,?,?,?,?,?,?, 'in_progress','live',?,?)`).run(sessionId, templateId, name, body.performedDate, stamp, body.timezone, 'datetime', stamp, stamp, stamp);
   for (const row of rows) {
     const sxId = uid('exercise');
-    const suggested = row.id === 'a-bench' ? 145 : null;
+    const suggested = row.exercise_id === 'bench' ? 145 : null;
     const prescription = {workSetCount:row.work_set_count,repMin:row.rep_min,repMax:row.rep_max,totalRepTarget:row.total_rep_target,durationMinSeconds:row.duration_min_seconds,durationMaxSeconds:row.duration_max_seconds,restSeconds:row.rest_seconds,barWeight:row.bar_weight,equipmentMin:row.equipment_min,loadStep:row.load_step,warmupEnabled:Boolean(row.warmup_enabled),optionalFinalRamp:Boolean(row.optional_final_ramp), optional:row.exercise_id==='pushups'};
     db.prepare(`INSERT INTO session_exercises(id,session_id,exercise_id,prescribed_exercise_id,sort_order,name_snapshot,tracking_mode_snapshot,load_basis_snapshot,unit_snapshot,prescription_snapshot,suggestion_load,suggestion_reason,suggestion_policy_version,chosen_target_load,target_total_reps)
       VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`).run(sxId, sessionId, row.exercise_id, row.exercise_id, row.sort_order, row.name, row.tracking_mode, row.load_basis, row.unit, json(prescription), suggested, suggested ? 'Historical observation; confirm or override' : 'Choose a starting load', 'v1', suggested, row.total_rep_target);
@@ -214,7 +240,11 @@ export function createSession(db, body) {
   finalizeExpiredSessions(db);
   return db.transaction(() => {
     const existing = db.prepare('SELECT response_json FROM mutation_requests WHERE request_id=?').get(body.requestId);
-    if (existing) return replaySession(db, JSON.parse(existing.response_json));
+    if (existing) {
+      const previous = JSON.parse(existing.response_json);
+      if (!previous.id) throw Object.assign(new Error('Request already used'),{status:409});
+      return replaySession(db, previous);
+    }
     const active = db.prepare(`SELECT id FROM sessions WHERE status='in_progress'`).get();
     if (active) throw Object.assign(new Error('A workout is already active'), { status: 409, activeSessionId: active.id });
     const id = snapshotSession(db, body.templateId, body);

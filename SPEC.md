@@ -1,12 +1,12 @@
 # Workout Tracker — consolidated specification
 
-Status: implementation baseline after Astra review. User requirements are settled; explicitly labeled product defaults may be adjusted after prototype use. Account-specific integration feasibility is still unverified (see INTEGRATION-CHECK.md).
+The flexible strength plan supersedes the original A/C rotation for new workouts. The milestones below also describe longer-term functionality.
 
 ## 1. Purpose and scope
 
 Open the app, select or accept the recommended strength workout, follow exercises and warm-ups, record actual performance, and retain detailed history that ChatGPT can query.
 
-Keep it simple. Single user, one active plan, four screens: Today, Workout, History, Settings. Strava handles running/cycling; aerobic Session B is not represented or required for progression in this app. The app cannot infer recovery from runs, rides, sleep, or Kaiser records it has not imported.
+Keep it simple. Single user, one active plan, four screens: Today, Workout, History, Settings. Strava handles running and cycling. Cardio stays outside the strength rotation. The app does not infer recovery from activity or medical records.
 
 Required: strength logging; weight suggestions and overrides; warm-ups; rest timer; total-reps pull-ups; timed/PT completion; last-performed displays; past-workout entry and corrections; editable templates; recovery from phone/network interruptions; read-only detailed ChatGPT access.
 
@@ -17,9 +17,12 @@ Deferred: HealthKit companion, automatic Strava import, coaching chatbot, automa
 ### Today
 
 - Show Resume if a session is in progress. Only one active session at a time for this single-user prototype.
-- Otherwise recommend the next active template after the most recently completed, template-linked session in the active plan. Initially alternate Strength A and Strength C. With no history, recommend the first template in plan order.
-- Keep a selector for all active templates. Recommendation is a convenience, not an instruction to exercise every day; no weekday scheduling in v1.
-- Finishing a partial workout with skipped exercises counts as completing that template. Abandoning it does not. A completed manual session with no matching template does not advance the template sequence.
+- Offer Strength A, Strength B, optional Strength C and standalone Knee PT. Show the actual exercise targets for the selected Full or Express workout before starting. All workouts are location-independent.
+- Begin with A and alternate A/B across week boundaries, even after time away. After both have been logged this local Monday–Sunday week, suggest optional C once. After C, continue opposite the last primary lift. The user may always choose any workout. There is no missed-workout backlog.
+- Use the most recent completed strength session by performed local date and time. Count partial and Express submissions with at least one positive non-PT work rep or actual rep total. Exclude warm-ups, load-only entries, abandoned and empty visits, standalone PT, stretches and PT-only work inside strength sessions. Legacy A counts as A and legacy C counts as B for recommendations only.
+- Show weekly strength sessions and PT days with a three-day PT goal. Count one day for three positive wall holds and three positive goblet work sets logged on that date across submitted sessions. This measures participation, so a short hold or a rep shortfall counts. Skipped, zero and missing actuals do not. Keep all original values for review.
+- Track the chair quadriceps stretch separately on Today. Each of three daily checkboxes confirms two 30-second holds. Allow undo and retain prior days. Use the device timezone for the current day and week, and each session’s recorded local date for its workout day.
+
 - Show the last strength session and the selected template's last performed date, e.g. “Strength C · last completed 9 days ago.” No historical record means “Not logged yet,” not “Never performed.”
 - Provide Start and Log past workout. Historical sessions sort by when performed, not when entered.
 
@@ -35,7 +38,8 @@ Deferred: HealthKit companion, automatic Strava import, coaching chatbot, automa
 - Store original exercise-level suggestion and prescription snapshot plus chosen target; no need to retain every intermediate keystroke or target revision.
 - Add one extra set or skip a set with simple controls. Substitution selects an exercise from the catalog and is session-only; retain the original prescribed exercise reference. A different exercise starts its own history and does not inherit load recommendations blindly.
 - Pull-ups use a target total and actual total, optional added weight, and no required set count. Enter “Reps just completed” in a blank numeric-entry field, then “Add reps” adds that batch to the running total and clears the field. Support undo of the last entry and direct total correction. “Finish pull-ups” is available at any total, including below target; reaching the target does not auto-finish or truncate an entry. Keep the actual total as the authoritative historical result; the in-progress entry/undo buffer is UI state, not a new programming model. Default added weight is explicitly bodyweight/0 lb. Changing load partway through is recorded in notes in v1; do not invent a uniform load for an unknown mixed-load total.
-- PT uses a duration range and a Done/Skip control; actual duration is optional. No pain diagnosis or automatic load algorithm for PT.
+- Log wall holds individually in seconds. Log goblet work sets individually with a user-chosen kettlebell weight and actual reps. Skip remains available. Preserve the duration-only control for legacy sessions. No automatic PT weight increases.
+- Chin-ups have the same total-reps controls as pull-ups, with their own exercise ID, targets and history.
 - During a live workout, “Log set” records actual performance and advances directly to the next pending set or exercise. The final log of an exercise and the advance commit together. “Finish workout” remains explicit. A rejected log keeps entered values and any running countdown in place.
 - While resting, Jake can lower the chosen weight for all remaining work sets. Keep completed actuals and targets unchanged, and do not insert new warm-ups after work has begun. Editing only a set's actual weight does not silently change future targets.
 - At midnight in the workout’s stored timezone, automatically submit any unfinished workout, including one left open without saving. Preserve all logged sets and entries, skip pending work, clear the rest timer and keep the original workout date. Leave the actual end time unknown. Catch up after downtime before serving or modifying workout data.
@@ -71,23 +75,38 @@ Acceptance walkthrough on iPhone Safari
 - Units default to lb. Each historical load records its unit and basis. No automatic unit conversion or merging differently configured exercises in v1.
 - Provide data export (JSON) and backup instructions. Recovery is part of the product, not a later analytics feature.
 
-## 3. Seed plan and historical facts
+## 3. Flexible strength plan and historical facts
 
-Use the prior training document and workbook as sources, with the following accepted changes. Historical values are dated observations, never new completed sets and never assumed current capabilities.
+Aim for two strength sessions a week, with a third when time allows. Both primary workouts use the same equipment at home and at the gym. Keep full sessions under an hour. Each begins with the two PT movements in the order below. Standalone Knee PT includes only those movements.
 
-| Template | Exercise | Target | Rest | Historical observation |
-|---|---|---|---|---|
-| A | Bench press | 3 × 5–6 | 165 sec | 145 lb, Aug 4, 2026 |
-| A | Romanian deadlift | 3 × 6–8 | 165 sec | 95 lb, Jul 19, 2026 |
-| A | Pull-ups | Total reps, target initially unset | Optional | No verified entry |
-| A | Knee/PT slot | 8–10 min, Done/Skip | None | Movement remains PT-specified |
-| A | Calf raise | 2 × 10–15 | 90 sec | No verified load |
-| C | Knee/PT slot | 8–10 min, Done/Skip | None | Movement remains PT-specified |
-| C | Trap-bar deadlift | 3 × 5–6 | 165 sec | No verified lift-specific load |
-| C | Overhead press | 3 × 5–6 | 150 sec | 95 lb, Aug 4, 2026 |
-| C | Barbell row | 3 × 6–8 | 120 sec | 115 lb, Jul 4, 2026 |
-| C | Hip thrust/glute bridge | 2 × 8–12 | 105 sec | Choose exact variation before load history |
-| C | Push-ups, optional | 2 × 8–15 | 90 sec | Bodyweight |
+| Workout | Exercise in order | Target | Rest |
+|---|---|---|---|
+| All | Wall squat | 3 holds of 60 seconds or longer | Self-paced |
+| All | Goblet squat | 3 × 8–12 | Self-paced |
+| A | Bench press | 3 × 5–6 | 165 sec |
+| A | Romanian deadlift | 3 × 6–8 | 165 sec |
+| A | Pull-ups | Total reps | 90 sec |
+| A | Calf raise | 2 × 10–15 | 90 sec |
+| B | Trap-bar squat | 3 × 5–6 | 165 sec |
+| B | Overhead press | 3 × 5–6 | 150 sec |
+| B | Barbell row | 3 × 6–8 | 120 sec |
+| B | Push-ups, optional | 2 × 8–15 | 90 sec |
+| C | Close-grip bench press | 3 × 6–10 | 150 sec |
+| C | Chin-ups | Total reps | 90 sec |
+| C | Calf raise | 2 × 12–15 | 90 sec |
+| C | Hanging knee raises | 2 × 8–15 | 60 sec |
+
+Express keeps the full PT block, warm-ups, and total-rep movements. It limits the main lifts to two work sets and omits calf raises, push-ups and hanging knee raises. Store the Express label and actual shortened prescription in the new session snapshot. No skipped accessory records are created for omitted exercises.
+
+### Upgrade and continuity
+
+Install the new templates under distinct IDs (`flex-a`, `flex-b`, `flex-c`, `knee-pt`). Resolve the original default plan to the new picker on read. Keep legacy templates, exercise IDs, equipment settings, pull-up targets and old session names. Create separate catalog records for the three new movements. Historical Strength C retains its original name and exercises, including hip thrusts. Existing sessions continue from their snapshots under the normal save, resume and midnight rules. Never reseed, remap or recreate workout history on upgrade.
+
+Before release, take a consistent SQLite backup and test the upgrade on a copy. Compare pre-existing rows, check foreign keys and integrity, reopen and check again. Verify historical recent-work charts and an in-progress session before rollout.
+
+### Historical observations
+
+The prior training document and workbook list bench 145 lb and overhead press 95 lb on Aug 4, 2026, Romanian deadlift 95 lb on Jul 19, 2026 and barbell row 115 lb on Jul 4, 2026. Keep these dated observations separate from completed sets.
 
 The pull-up example of 20 total reps in earlier drafts was illustrative, not approved programming. Ask for a target on first use; allow actual-total logging with target unset. Do not silently convert 3 × 3–8 into an invented total.
 
@@ -163,6 +182,8 @@ Templates describe future plans; dated sessions describe performed history. The 
 | `session_exercises` | UUID `id`, session FK, actual exercise FK, prescribed exercise FK, order, name/mode/load-basis/unit/prescription snapshots, `record_kind` (`performed`, `load_only`), suggestion load/reason/policy version/evidence date, chosen target load, optional actual total reps/load/duration, status (`pending`, `completed`, `skipped`), optional concern/note/source |
 | `sets` | UUID `id`, session-exercise FK, order, `kind` (`warmup`, `work`), optional prescribed-set ordinal, target load/rep min/rep max, actual load/reps, optional RIR and note, status (`pending`, `completed`, `skipped`), optional performed timestamp |
 
+A separate `quad_stretches` table stores the local day, slot (1–3) and confirmation timestamp. The day and slot are unique together. Store no stretch-only workout sessions.
+
 Use SQLite foreign keys, unique IDs and ordering constraints, transactions, and validation. Store one small `app_settings` record separately if convenient; it is configuration, not another behavioral subsystem.
 
 ### Value semantics
@@ -237,4 +258,4 @@ Implement the three read-only MCP tools against persisted data using the verifie
 - [OpenAI connector testing](https://developers.openai.com/plugins/deploy/connect-chatgpt) describes testing actual tool discovery and invocation.
 - [MDN service worker requirements](https://developer.mozilla.org/en-US/docs/Web/API/Service_Worker_API) explains HTTPS/secure-context requirements for offline support.
 
-No new training target has been chosen for pull-ups, no PT movement prescribed, and no uncertain historic load promoted to a verified exercise. These are first-use inputs, not blockers to implementing the schema or UI.
+No new training target has been chosen for pull-ups, and no uncertain historic load promoted to a verified exercise. The approved PT movements and frequency are listed in sections 2 and 3.
