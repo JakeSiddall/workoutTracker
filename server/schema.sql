@@ -111,6 +111,13 @@ CREATE TABLE IF NOT EXISTS sets (
   UNIQUE(session_exercise_id, sort_order)
 );
 
+CREATE TABLE IF NOT EXISTS shoulder_checks (
+  session_exercise_id TEXT NOT NULL REFERENCES session_exercises(id) ON DELETE CASCADE,
+  position INTEGER NOT NULL CHECK (position > 0),
+  logged_at TEXT NOT NULL,
+  PRIMARY KEY (session_exercise_id, position)
+);
+
 CREATE TABLE IF NOT EXISTS set_equipment (
   set_id TEXT PRIMARY KEY REFERENCES sets(id) ON DELETE CASCADE,
   equipment TEXT NOT NULL
