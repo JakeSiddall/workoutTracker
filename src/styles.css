@@ -239,7 +239,7 @@ button:disabled{opacity:.65;cursor:wait}
 .formats, .stretch-slots { display:flex; gap:5px; margin-top:10px; }
 .plan-tabs { display:grid; grid-template-columns:repeat(6,1fr); gap:5px; margin-top:10px; }
 .plan-tabs button { grid-column:span 2; }
-.plan-tabs button:nth-child(n+4) { grid-column:span 3; }
+.today .plan-tabs button { min-width:0; }
 .lineup h3 { margin:16px 0 0; }
 .core-cue { color:var(--hint); font-size:15px; line-height:1.45; margin:10px 0; }
 .equipment-choice { text-align:left; font-size:14px; }
@@ -262,3 +262,21 @@ button:disabled{opacity:.65;cursor:wait}
   .weekly .between { font-size:13px; }
   .stretch button { font-size:13px; }
 }
+
+.shoulder-preview { margin:8px 0; padding:12px 10px; background:#f8faff; }
+.shoulder-preview summary { color:#23487d; font-size:15px; }
+.shoulder-preview summary small { font-size:13px; font-weight:500; }
+.shoulder { padding-top:18px; }
+.shoulder h2 { margin:20px 0 4px; }
+.shoulder p, .shoulder details { font-size:14px; line-height:1.45; color:var(--hint); margin:8px 0; }
+.shoulder details { padding:10px 12px; }
+.shoulder summary { cursor:pointer; color:#23487d; font-weight:600; }
+.shoulder p[role=status] { text-align:center; font-size:13px; }
+.drill { display:grid; grid-template-columns:24px 1fr auto; gap:3px 10px; margin:0; padding:11px 0;
+  border-bottom:1px solid var(--line); align-items:center; cursor:pointer; font-size:15px; }
+.drill input { width:22px; height:22px; min-height:0; margin:0; accent-color:#2864dc; }
+.drill small { grid-column:2/-1; font-size:13px; font-weight:400; line-height:1.35; color:var(--hint); }
+.drill:has(:checked) { color:#17634c; background:#f5fcf9; }
+.cord { border-radius:6px; padding:3px 7px; font-weight:650; font-size:12px; }
+.cord.purple { background:#f0e6ff; color:#673494; }
+.cord.yellow { background:#fff2b9; color:#755100; }

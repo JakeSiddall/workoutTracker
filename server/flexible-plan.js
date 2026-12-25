@@ -1,5 +1,6 @@
 import {localDate} from './session-lifecycle.js';
 import {installHipCore,hipCoreCount} from './hip-core.js';
+import {installPrimer,shoulderCount} from './shoulder.js';
 
 export const flexiblePlanLabel = 'Flexible strength';
 const primary = {'strength-a':'flex-a', 'strength-c':'flex-b', 'flex-a':'flex-a', 'flex-b':'flex-b'};
@@ -39,15 +40,16 @@ export function installPlan(db) {
     }
   }
   installHipCore(db,flexiblePlanLabel);
+  installPrimer(db,flexiblePlanLabel);
 }
 
 export function supportsExpress(templateId) {
   return ['flex-a','flex-b','flex-c'].includes(templateId);
 }
 
-export function expressRows(rows) {
+export function expressRows(rows,includeShoulders=false) {
   // Keep PT and warm-ups. Drop accessories and shorten the main lifts.
-  return rows.filter(row=>!row.hipCore && !['calf','pushups','knee-raise'].includes(row.exercise_id))
+  return rows.filter(row=>(includeShoulders || !row.shoulder) && !row.hipCore && !['calf','pushups','knee-raise'].includes(row.exercise_id))
     .map((row,i)=>({...row,sort_order:i+1,
       work_set_count:row.work_set_count && !['wall','goblet'].includes(row.exercise_id)
         ? Math.min(2,row.work_set_count) : row.work_set_count}));
@@ -72,7 +74,7 @@ export function planProgress(db, date) {
       AND s.template_id IN ('strength-a','strength-c','flex-a','flex-b','flex-c')
       AND EXISTS (
         SELECT 1 FROM session_exercises e WHERE e.session_id=s.id AND e.record_kind='performed'
-          AND e.exercise_id NOT IN ('wall','goblet','pt')
+          AND e.exercise_id NOT IN ('wall','goblet','pt','shoulder-activation')
           AND json_extract(e.prescription_snapshot,'$.hipCore') IS NULL
           AND (e.actual_total_reps>0 OR EXISTS (
             SELECT 1 FROM sets w WHERE w.session_exercise_id=e.id AND w.kind='work'
@@ -97,7 +99,8 @@ export function planProgress(db, date) {
     ORDER BY day
   `).all(weekStart,date).map(row=>row.day);
   const stretches = db.prepare('SELECT slot FROM quad_stretches WHERE day=? ORDER BY slot').all(date).map(row=>row.slot);
-  return {date,weekStart,ptDays,hipCoreCount:hipCoreCount(db,weekStart,date),stretches,strengthCount:week.length,recommendedTemplateId};
+  return {date,weekStart,ptDays,hipCoreCount:hipCoreCount(db,weekStart,date),
+    shoulderCount:shoulderCount(db,weekStart,date),stretches,strengthCount:week.length,recommendedTemplateId};
 }
 
 export function recordStretch(db, instant, {day,timezone,slot,done,requestId}) {

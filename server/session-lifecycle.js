@@ -21,6 +21,9 @@ export function validateSessionCalendar(date, timezone) {
 export function finalizeSession(db, sessionId, endedAt) {
   // A partially logged exercise remains performed; only unresolved rows are skipped.
   db.prepare(`UPDATE session_exercises SET status = CASE
+    WHEN exercise_id='shoulder-activation' AND
+      (SELECT COUNT(*) FROM shoulder_checks WHERE session_exercise_id=session_exercises.id)
+        = json_array_length(prescription_snapshot,'$.shoulder') THEN 'completed'
     WHEN actual_total_reps IS NOT NULL OR actual_duration_seconds IS NOT NULL OR
       EXISTS (SELECT 1 FROM sets WHERE session_exercise_id=session_exercises.id AND status='completed')
     THEN 'completed' ELSE 'skipped' END

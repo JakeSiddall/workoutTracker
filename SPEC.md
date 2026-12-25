@@ -17,7 +17,7 @@ Deferred: HealthKit companion, automatic Strava import, coaching chatbot, automa
 ### Today
 
 - Show Resume if a session is in progress. Only one active session at a time for this single-user prototype.
-- Offer Strength A, Strength B, optional Strength C, standalone Knee PT and standalone Hip & Core. Show the actual exercise targets for the selected Full or Express workout before starting. All workouts are location-independent.
+- Offer Strength A, Strength B, optional Strength C, standalone Knee PT, Hip & Core and Primer. Show the actual exercise targets for the selected Full or Express workout before starting. All workouts are location-independent.
 - Begin with A and alternate A/B across week boundaries, even after time away. After both have been logged this local Monday–Sunday week, suggest optional C once. After C, continue opposite the last primary lift. The user may always choose any workout. There is no missed-workout backlog.
 - Use the most recent completed strength session by performed local date and time. Count partial and Express submissions with at least one positive work rep outside PT and Hip & Core or actual rep total. Exclude warm-ups, load-only entries, abandoned and empty visits, standalone PT, stretches and PT-only work inside strength sessions. Legacy A counts as A and legacy C counts as B for recommendations only.
 - Show weekly strength sessions and PT days with a three-day PT goal. Count one day for three positive wall holds and three positive goblet work sets logged on that date across submitted sessions. This measures participation, so a short hold or a rep shortfall counts. Skipped, zero and missing actuals do not. Keep all original values for review.
@@ -83,6 +83,7 @@ Aim for two strength sessions a week, with a third when time allows. Both primar
 |---|---|---|---|
 | Strength and PT | Wall squat | 3 holds of 60 seconds or longer | Self-paced |
 | Strength and PT | Goblet squat | 3 × 8–12 | Self-paced |
+| Full A/B/C and opted-in Express | Shoulder Activation | 1 round of 7 drills | Self-paced |
 | A | Bench press | 3 × 5–6 | 165 sec |
 | A | Romanian deadlift | 3 × 6–8 | 165 sec |
 | A | Pull-ups | Total reps | 90 sec |
@@ -97,6 +98,28 @@ Aim for two strength sessions a week, with a third when time allows. Both primar
 | C | Hanging knee raises | 2 × 8–15 | 60 sec |
 
 Express keeps the full PT block, warm-ups, and total-rep movements. It limits the main lifts to two work sets and omits calf raises, push-ups and the entire Hip & Core finisher including hanging knee raises. Store the Express label and actual shortened prescription in the new session snapshot. No skipped accessory records are created for omitted exercises.
+
+### Shoulder Activation
+
+Include the five-minute checklist after goblet squats and before the first lift on Full A, B and C. Keep all lift-specific warm-up sets. Express starts with shoulders off and offers an opt-in with an updated preview.
+
+Use one round of 5–8 easy reps per drill with a two-second pause and controlled return. Show setup instructions for both door belts and crossed cord pairs. The yellow pair is 10 lb and the purple pair is 7 lb. These are equipment labels. Never log them as loads.
+
+| Door belt | Movement | Cords |
+|---|---|---|
+| Eye | Crossover row | Yellow |
+| Eye | Reverse fly | Purple |
+| Eye | Lat pulldown | Yellow |
+| Knee | 90/90 external rotation | Purple |
+| Knee | Scaption | Purple |
+| Knee | Incline Plus | Yellow |
+| Knee | Victory | Purple |
+
+Keep all seven checks on one screen with short cues. Save each check or undo immediately. Allow skipping the entire block or remainder and retain partial progress. Use no set rows, rest timer or lift progression. Show a weekly goal of two shoulder sessions. Count each submitted workout with all seven checks once, including early submissions. Active, abandoned and partially checked sessions earn no shoulder credit.
+
+### Primer
+
+Offer a standalone workout of about ten minutes. Start with Shoulder Activation, then do the three Hip & Core activation drills in order. Finish with one set each of seated hip flexor marches, side plank clamshells and Pallof presses using the targets and equipment below. Credit Hip & Core for positive work on all three of these final exercises. Score shoulders independently. Primer never earns knee PT or strength credit and leaves the next lift unchanged.
 
 ### Hip & Core
 
@@ -116,11 +139,11 @@ Full A ends with two sets each of marches and clamshells. Full B ends with one s
 
 Show the block, a short movement cue and the count unit. One entry represents the number completed on each side or in each direction where specified. Record the equipment for each set separately from numeric weights. Carry the choice forward for the same exercise within the session. Allow bodyweight practice before using the heavy blue band.
 
-Show a Monday–Sunday goal of two Hip & Core sessions. Award one credit per submitted session for at least one positive work set of each exercise in the same strength round or both movements of the integrated finisher. Activation alone, incomplete pairs or rounds, skipped or zero sets, abandoned sessions and active sessions do not qualify. Derive credit from recorded work so corrections update it. Hip & Core alone never advances the strength rotation or earns PT credit. Historical knee raises keep their original meaning.
+Show a Monday–Sunday goal of two Hip & Core sessions. Award one credit per submitted session for at least one positive work set of each exercise in the same strength round, both movements of the integrated finisher or the three Primer core exercises. Activation alone, incomplete pairs or rounds, skipped or zero sets, abandoned sessions and active sessions do not qualify. Derive credit from recorded work so corrections update it. Hip & Core alone never advances the strength rotation or earns PT credit. Historical knee raises keep their original meaning.
 
 ### Upgrade and continuity
 
-Install the templates under distinct IDs (`flex-a`, `flex-b`, `flex-c`, `knee-pt`, `hip-core`). Add the seven Hip & Core catalog entries and a separate set equipment table. Compose finishers only for previews and new sessions. Resolve the original default plan to the new picker on read. Keep legacy templates, exercise IDs, equipment settings, pull-up targets and old session names. Historical Strength C retains its original name and exercises, including hip thrusts. Existing sessions continue from their snapshots under the normal save, resume and midnight rules. Never reseed, remap or recreate workout history on upgrade.
+Install the templates under distinct IDs (`flex-a`, `flex-b`, `flex-c`, `knee-pt`, `hip-core`, `primer`). Add the seven Hip & Core catalog entries and a separate set equipment table. Compose finishers only for previews and new sessions. Resolve the original default plan to the new picker on read. Keep legacy templates, exercise IDs, equipment settings, pull-up targets and old session names. Historical Strength C retains its original name and exercises, including hip thrusts. Existing sessions continue from their snapshots under the normal save, resume and midnight rules. Never reseed, remap or recreate workout history on upgrade.
 
 Before release, take a consistent SQLite backup and test the upgrade on a copy. Compare pre-existing rows, check foreign keys and integrity, reopen and check again. Verify historical recent-work charts and an in-progress session before rollout.
 
@@ -201,6 +224,8 @@ Templates describe future plans; dated sessions describe performed history. The 
 | `sessions` | UUID `id`, nullable template FK, template-name snapshot, performed local date, optional UTC performed time, timezone, time precision, optional actual start/end, status (`in_progress`, `completed`, `abandoned`), entry source (`live`, `backfill`, `import`), unique optional import source key, notes, created/updated timestamps, revision |
 | `session_exercises` | UUID `id`, session FK, actual exercise FK, prescribed exercise FK, order, name/mode/load-basis/unit/prescription snapshots, `record_kind` (`performed`, `load_only`), suggestion load/reason/policy version/evidence date, chosen target load, optional actual total reps/load/duration, status (`pending`, `completed`, `skipped`), optional concern/note/source |
 | `sets` | UUID `id`, session-exercise FK, order, `kind` (`warmup`, `work`), optional prescribed-set ordinal, target load/rep min/rep max, actual load/reps, optional RIR and note, status (`pending`, `completed`, `skipped`), optional performed timestamp |
+
+Store the ordered shoulder drills in the prescription snapshot and one row per checked drill in `shoulder_checks` with a session-exercise FK, one-based position and timestamp. The FK and position form the primary key. No existing session needs a backfill.
 
 A separate `quad_stretches` table stores the local day, slot (1–3) and confirmation timestamp. The day and slot are unique together. Store no stretch-only workout sessions.
 

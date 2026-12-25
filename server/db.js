@@ -1,6 +1,7 @@
 import {flexiblePlanLabel, installPlan, supportsExpress, expressRows, planProgress, calendarDay, recordStretch} from './flexible-plan.js';
 import { prospectiveRoutine } from './ac-routines.js';
 import {hipCoreRows} from './hip-core.js';
+import {withShoulders} from './shoulder.js';
 import Database from 'better-sqlite3';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -142,10 +143,11 @@ export function getToday(db, timezone='America/Los_Angeles') {
     AND plan_label=? ORDER BY sort_order`).all(label==='A / C rotation' ? flexiblePlanLabel : label)
     .map(t => {
       const rows = routineRows(db,t.id);
-      const preview = items => items.map(e=>({name:e.name,sets:e.work_set_count,hipCore:e.hipCore,
+      const preview = items => items.map(e=>({name:e.name,sets:e.work_set_count,hipCore:e.hipCore,shoulder:e.shoulder,
         min:e.rep_min,max:e.rep_max,hold:e.duration_min_seconds,total:e.total_rep_target,optional:e.exercise_id==='pushups'}));
       return {...t,exercises:rows.map(e=>e.name),full:preview(rows),
-        express:supportsExpress(t.id) ? preview(expressRows(rows)) : null};
+        express:supportsExpress(t.id) ? preview(expressRows(rows)) : null,
+        expressWithShoulders:supportsExpress(t.id) ? preview(expressRows(rows,true)) : null};
     });
   const progress = planProgress(db,date);
   const active = db.prepare(`SELECT id,template_name_snapshot FROM sessions WHERE status='in_progress'`).get();
@@ -165,8 +167,11 @@ function catalogRows(db, templateId) {
 
 function routineRows(db, templateId, rounds) {
   const rows = catalogRows(db,templateId);
-  if (templateId==='hip-core' || supportsExpress(templateId)) {
-    return hipCoreRows(templateId,rows,templateId==='hip-core'?rows:catalogRows(db,'hip-core'),rounds);
+  if (templateId==='hip-core') return hipCoreRows(templateId,rows,rows,rounds);
+  if (templateId==='primer' || supportsExpress(templateId)) {
+    const plan=hipCoreRows(templateId,rows,catalogRows(db,'hip-core'),rounds);
+    return templateId==='primer' ? withShoulders(plan,rows[0],0)
+      : withShoulders(plan,catalogRows(db,'primer')[0],2);
   }
   if (!rows.some(row=>row.exercise_id==='pt')) return rows;
   return prospectiveRoutine(rows, templateId, Object.fromEntries(
@@ -183,8 +188,11 @@ function snapshotSession(db, templateId, body) {
   if (body.rounds!==undefined && (templateId!=='hip-core' || ![1,2].includes(body.rounds))) {
     throw Object.assign(new Error('Invalid Hip & Core rounds'),{status:400});
   }
+  if (body.includeShoulders!==undefined && (!body.express || typeof body.includeShoulders!=='boolean')) {
+    throw Object.assign(new Error('Shoulder opt-in requires Express'),{status:400});
+  }
   const full = routineRows(db, templateId, body.rounds);
-  const rows = body.express ? expressRows(full) : full;
+  const rows = body.express ? expressRows(full,body.includeShoulders) : full;
   const name = body.express ? template.name+' · Express' : template.name;
   const sessionId = uid('session');
   const stamp = now();
@@ -194,6 +202,7 @@ function snapshotSession(db, templateId, body) {
     const sxId = uid('exercise');
     const suggested = row.exercise_id === 'bench' ? 145 : null;
     const prescription = {hipCore:row.hipCore,workSetCount:row.work_set_count,repMin:row.rep_min,repMax:row.rep_max,totalRepTarget:row.total_rep_target,durationMinSeconds:row.duration_min_seconds,durationMaxSeconds:row.duration_max_seconds,restSeconds:row.rest_seconds,barWeight:row.bar_weight,equipmentMin:row.equipment_min,loadStep:row.load_step,warmupEnabled:Boolean(row.warmup_enabled),optionalFinalRamp:Boolean(row.optional_final_ramp), optional:row.exercise_id==='pushups'};
+    if(row.shoulder) prescription.shoulder=row.shoulder;
     db.prepare(`INSERT INTO session_exercises(id,session_id,exercise_id,prescribed_exercise_id,sort_order,name_snapshot,tracking_mode_snapshot,load_basis_snapshot,unit_snapshot,prescription_snapshot,suggestion_load,suggestion_reason,suggestion_policy_version,chosen_target_load,target_total_reps)
       VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`).run(sxId, sessionId, row.exercise_id, row.exercise_id, row.sort_order, row.name, row.tracking_mode, row.load_basis, row.unit, json(prescription), suggested, suggested ? 'Historical observation; confirm or override' : 'Choose a starting load', 'v1', suggested, row.total_rep_target);
     if (row.tracking_mode === 'sets' || row.exercise_id === 'wall') createSets(db, sxId, prescription, suggested);
@@ -305,6 +314,9 @@ export function getSession(db, id) {
   const exercises = db.prepare('SELECT * FROM session_exercises WHERE session_id=? ORDER BY sort_order').all(id).map((e) => ({
     ...e,
     prescription: JSON.parse(e.prescription_snapshot),
+    ...(e.exercise_id==='shoulder-activation' ? {checked:db.prepare(
+      'SELECT position FROM shoulder_checks WHERE session_exercise_id=? ORDER BY position'
+    ).pluck().all(e.id)} : {}),
     sets: db.prepare(`SELECT w.*,q.equipment FROM sets w LEFT JOIN set_equipment q ON q.set_id=w.id
       WHERE w.session_exercise_id=? ORDER BY w.sort_order`).all(e.id).map(({equipment,...set})=>equipment?{...set,equipment}:set),
     pullupEntries: db.prepare('SELECT id,reps,created_at FROM pullup_entries WHERE session_exercise_id=? AND undone_at IS NULL ORDER BY rowid').all(e.id)
@@ -363,7 +375,7 @@ export function setTarget(db, sessionId, sxId, body) {
   return mutate(db,sessionId,body,() => {
     const sx=db.prepare('SELECT * FROM session_exercises WHERE id=? AND session_id=?').get(sxId,sessionId); if(!sx) throw Object.assign(new Error('Exercise not found'),{status:404});
     if(sx.tracking_mode_snapshot!=='sets') throw Object.assign(new Error('Load targets require a set exercise'),{status:400});
-    if(JSON.parse(sx.prescription_snapshot).hipCore) throw Object.assign(new Error('Use the equipment selector'),{status:400});
+    if(sx.exercise_id==='shoulder-activation' || JSON.parse(sx.prescription_snapshot).hipCore) throw Object.assign(new Error('No numeric load for this exercise'),{status:400});
     const p=JSON.parse(sx.prescription_snapshot);
     db.prepare('UPDATE session_exercises SET chosen_target_load=? WHERE id=?').run(body.chosenTargetLoad,sxId);
     db.prepare("UPDATE sets SET target_load=? WHERE session_exercise_id=? AND kind='work' AND status='pending'").run(body.chosenTargetLoad,sxId);
@@ -483,10 +495,32 @@ export function skipSet(db,sessionId,setId,body) {
 export function addReps(db,sessionId,sxId,body){requireNumber(body.reps,'reps',{integer:true,min:1});return mutate(db,sessionId,body,()=>{const sx=db.prepare("SELECT * FROM session_exercises WHERE id=? AND session_id=? AND tracking_mode_snapshot='total_reps'").get(sxId,sessionId);if(!sx)throw Object.assign(new Error('Pull-up exercise not found'),{status:404});db.prepare('INSERT INTO pullup_entries VALUES (?,?,?,?,NULL)').run(uid('entry'),sxId,body.reps,now());db.prepare('UPDATE session_exercises SET actual_total_reps=COALESCE(actual_total_reps,0)+? WHERE id=?').run(body.reps,sxId);const p=JSON.parse(sx.prescription_snapshot);db.prepare('UPDATE sessions SET rest_ends_at=? WHERE id=?').run(restDeadline(p.restSeconds),sessionId)})}
 export function undoReps(db,sessionId,sxId,body){return mutate(db,sessionId,body,()=>{const last=db.prepare('SELECT * FROM pullup_entries WHERE session_exercise_id=? AND undone_at IS NULL ORDER BY rowid DESC LIMIT 1').get(sxId);if(!last)throw Object.assign(new Error('Nothing to undo'),{status:400});db.prepare('UPDATE pullup_entries SET undone_at=? WHERE id=?').run(now(),last.id);db.prepare('UPDATE session_exercises SET actual_total_reps=MAX(0,COALESCE(actual_total_reps,0)-?) WHERE id=?').run(last.reps,sxId)})}
 export function correctTotal(db,sessionId,sxId,body){requireNumber(body.actualTotalReps,'actualTotalReps',{integer:true});requireNumber(body.actualAddedLoad,'actualAddedLoad');return mutate(db,sessionId,body,()=>{db.prepare('UPDATE session_exercises SET actual_total_reps=?,actual_added_load=? WHERE id=? AND session_id=?').run(body.actualTotalReps,body.actualAddedLoad,sxId,sessionId)})}
+export function checkShoulder(db,sessionId,sxId,body) {
+  const {position,done}=body;
+  requireNumber(position,'position',{integer:true,min:1});
+  return mutate(db,sessionId,body,session=>{
+    const row=db.prepare(`SELECT prescription_snapshot FROM session_exercises
+      WHERE id=? AND session_id=? AND exercise_id='shoulder-activation' AND sort_order=? AND status='pending'`)
+      .get(sxId,sessionId,session.active_exercise_order);
+    if(!row) throw Object.assign(new Error('Shoulder block is not active'),{status:409});
+    if(typeof done!=='boolean' || position>JSON.parse(row.prescription_snapshot).shoulder.length)
+      throw Object.assign(new Error('Invalid shoulder check'),{status:400});
+    if(done) db.prepare('INSERT OR IGNORE INTO shoulder_checks VALUES (?,?,?)').run(sxId,position,now());
+    else db.prepare('DELETE FROM shoulder_checks WHERE session_exercise_id=? AND position=?').run(sxId,position);
+  },{actionKey:'shoulder-'+sxId});
+}
+
 export function resolveExercise(db,sessionId,sxId,body,status) {
-  return mutate(db,sessionId,body,()=>{
+  return mutate(db,sessionId,body,session=>{
     const sx=db.prepare('SELECT * FROM session_exercises WHERE id=? AND session_id=?').get(sxId,sessionId);
     if(!sx) throw Object.assign(new Error('Exercise not found'),{status:404});
+    if(sx.exercise_id==='shoulder-activation') {
+      if(sx.sort_order!==session.active_exercise_order || sx.status!=='pending')
+        throw Object.assign(new Error('Shoulder block is not active'),{status:409});
+      if(body.actualDurationSeconds!=null) throw Object.assign(new Error('Use the checklist'),{status:400});
+      const count=db.prepare('SELECT COUNT(*) FROM shoulder_checks WHERE session_exercise_id=?').pluck().get(sxId);
+      status=count===JSON.parse(sx.prescription_snapshot).shoulder.length?'completed':'skipped';
+    }
     if(['wall','goblet'].includes(sx.exercise_id)) {
       if(body.actualDurationSeconds!=null) throw Object.assign(new Error('Log each hold separately'),{status:400});
       if(status==='completed' && !db.prepare("SELECT 1 FROM sets WHERE session_exercise_id=? AND status='completed'").get(sxId)) status='skipped';

@@ -34,7 +34,7 @@ export function installHipCore(db,label) {
 
 export function hipCoreRows(template,rows,catalog,rounds=2) {
   const extra=finishers[template];
-  if(template!=='hip-core' && !extra) return rows;
+  if(template!=='hip-core' && template!=='primer' && !extra) return rows;
   const result=extra ? [...rows] : [];
   function add(id,block,sets=1) {
     const [,,,unit,equipment,cue]=movements[id];
@@ -50,7 +50,11 @@ export function hipCoreRows(template,rows,catalog,rounds=2) {
     for(const id of extra) add(id,'Finisher',id==='lateral-step'?1:2);
   } else {
     for(const id of activation) add(id,'Activation');
-    for(let n=1;n<=rounds;n++) for(const id of circuit) add(id,'Round '+n);
+    if(template==='primer') {
+      for(const id of ['hip-march','plank-clam','pallof']) add(id,'Primer core');
+    } else {
+      for(let n=1;n<=rounds;n++) for(const id of circuit) add(id,'Round '+n);
+    }
   }
   return result;
 }
@@ -63,8 +67,8 @@ export function hipCoreCount(db,weekStart,date) {
     FROM sessions s JOIN session_exercises e ON e.session_id=s.id JOIN sets w ON w.session_exercise_id=e.id
     WHERE s.status='completed' AND s.performed_local_date BETWEEN ? AND ?
       AND e.record_kind='performed' AND w.kind='work' AND w.status='completed' AND w.actual_reps>0
-      AND block IN ('Finisher','Round 1','Round 2')
+      AND block IN ('Finisher','Round 1','Round 2','Primer core')
     GROUP BY s.id,block
-    HAVING COUNT(DISTINCT e.exercise_id) = CASE WHEN block='Finisher' THEN 2 ELSE ? END
+    HAVING COUNT(DISTINCT e.exercise_id) = CASE block WHEN 'Finisher' THEN 2 WHEN 'Primer core' THEN 3 ELSE ? END
   )`).get(weekStart,date,circuit.length).n;
 }

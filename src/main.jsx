@@ -1,4 +1,5 @@
 import React,{useEffect,useMemo,useRef,useState} from 'react';
+import Shoulder from './Shoulder.jsx';
 import Today from './Today.jsx';
 import ExitWorkout from './exit-workout.js';
 import {createRoot} from 'react-dom/client';
@@ -128,7 +129,7 @@ function Workout({initial,onDone}){
       if(body.advanceOnLastSet || body.chosenTargetLoad != null || updated.active_exercise_order!==session.active_exercise_order) {
         setSettling(true);
       }
-      window.scrollTo(0,0);
+      if(!current?.prescription.shoulder || updated.active_exercise_order!==session.active_exercise_order) window.scrollTo(0,0);
       setSession(updated);
       return updated;
     }catch(e){
@@ -163,9 +164,9 @@ function Workout({initial,onDone}){
     <WorkoutHeader session={session} current={current}/>
     {error&&<p className="error" role="alert">{error}</p>}
     {current ? <>
-      {session.rest_ends_at && <Timer key={session.rest_ends_at} deadline={session.rest_ends_at}/>}
+      {!current.prescription.shoulder && session.rest_ends_at && <Timer key={session.rest_ends_at} deadline={session.rest_ends_at}/>}
       <fieldset className="workout-controls" disabled={busy || settling} key={current.id}>
-        {mode==='sets' ?
+        {current.prescription.shoulder ? <Shoulder {...props}/> : mode==='sets' ?
           <SetExercise key={`${next?.id}:${next?.target_load}:${current.chosen_target_load}`} next={next} {...props}/> :
           <div className="other-exercise">
             <h1>{current.name_snapshot}</h1>
@@ -229,8 +230,8 @@ function App(){
       if(resumed.status==='in_progress'){setSession(resumed);setNotice('');}else await home(resumed);
     }catch(e){if(e.data?.current?.status!=='in_progress'&&e.data?.current)await home(e.data.current);else setError(e.message);}
   }
-  async function start(templateId,express,rounds){
-    try{const x=await api('/api/sessions',{method:'POST',body:JSON.stringify({requestId:requestId(),templateId,express,rounds,performedDate:new Date().toLocaleDateString('en-CA'),timezone:timezone()})});setSession(x);setNotice('');}catch(e){setError(e.message);}
+  async function start(templateId,express,rounds,includeShoulders){
+    try{const x=await api('/api/sessions',{method:'POST',body:JSON.stringify({requestId:requestId(),templateId,express,rounds,includeShoulders,performedDate:new Date().toLocaleDateString('en-CA'),timezone:timezone()})});setSession(x);setNotice('');}catch(e){setError(e.message);}
   }
   if(error)return <main><h1>Workout Tracker</h1><p className="error">{error}</p><button onClick={()=>location.reload()}>Retry</button></main>;
   if(session?.status==='in_progress')return <Workout initial={session} onDone={home}/>;

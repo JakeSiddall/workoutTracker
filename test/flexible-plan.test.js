@@ -34,7 +34,7 @@ test('full and express previews match saved order, targets and logging modes', t
     'knee-pt':[]
   };
   for(const card of getToday(db).templates) {
-    if(card.id==='hip-core') continue; // Standalone round selection is covered separately.
+    if(['hip-core','primer'].includes(card.id)) continue; // Standalone round selection is covered separately.
     for(const short of [false,true]) {
       if(short && card.id==='knee-pt') {
         assert.equal(card.express,null);
@@ -44,7 +44,7 @@ test('full and express previews match saved order, targets and logging modes', t
       let s=start(db,card.id,short);
       const lifts=expected[card.id];
       const ids=short?lifts.slice(0,card.id==='flex-c'?2:3):lifts;
-      assert.deepEqual(s.exercises.map(e=>e.exercise_id),['wall','goblet',...ids]);
+      assert.deepEqual(s.exercises.map(e=>e.exercise_id),['wall','goblet',...(!short && card.id!=='knee-pt'?['shoulder-activation']:[]),...ids]);
       assert.equal(s.template_name_snapshot,card.name+(short?' · Express':''));
       const preview=short?card.express:card.full;
       assert.deepEqual(preview.map(x=>x.name),s.exercises.map(e=>e.name_snapshot));
@@ -202,7 +202,7 @@ test('upgrade preserves all history, saved focus, equipment and rep targets acro
   tick('2026-12-29T23:00:00Z');
   let next=start(current,'flex-a');
   assert.equal(exercise(next,'pullups').target_total_reps,17);
-  for(const e of next.exercises.slice(0,2)) next=resolveExercise(current,next.id,e.id,request(next),'skipped');
+  for(const e of next.exercises.slice(0,3)) next=resolveExercise(current,next.id,e.id,request(next),'skipped');
   assert.deepEqual(next.recentWork[0].sets,[{load:125,reps:6}]);
   finish(current,next);
   assert.equal(exercise(start(current,'flex-b'),'trapbar').prescription.equipmentMin,82);
@@ -300,7 +300,8 @@ test('a pre-upgrade flexible plan keeps its history and saved workout while futu
   // Model the old six-movement snapshots and remove only the new fixture catalog.
   function oldSession(id) {
     const s=start(db,id);
-    db.prepare('DELETE FROM session_exercises WHERE session_id=? AND sort_order>6').run(s.id);
+    db.prepare("DELETE FROM session_exercises WHERE session_id=? AND (sort_order>7 OR exercise_id='shoulder-activation')").run(s.id);
+    db.prepare('UPDATE session_exercises SET sort_order=sort_order-1 WHERE session_id=? AND sort_order>3').run(s.id);
     db.prepare("UPDATE session_exercises SET prescription_snapshot=json_remove(prescription_snapshot,'$.hipCore') WHERE session_id=?").run(s.id);
     return getSession(db,s.id);
   }
@@ -321,7 +322,7 @@ test('a pre-upgrade flexible plan keeps its history and saved workout while futu
       const today=getToday(upgraded);
       assert.equal(today.strengthCount,1);
       assert.equal(today.hipCoreCount,0);
-      assert.equal(today.templates.find(x=>x.id==='flex-a').full.length,8);
+      assert.equal(today.templates.find(x=>x.id==='flex-a').full.length,9);
       assert.equal(today.templates.filter(x=>x.id==='hip-core').length,1);
       assert.deepEqual(upgraded.pragma('foreign_key_check'),[]);
       assert.equal(upgraded.pragma('integrity_check',{simple:true}),'ok');
