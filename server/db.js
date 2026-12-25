@@ -1,5 +1,6 @@
 import {flexiblePlanLabel, installPlan, supportsExpress, expressRows, planProgress, calendarDay, recordStretch} from './flexible-plan.js';
 import { prospectiveRoutine } from './ac-routines.js';
+import {hipCoreRows} from './hip-core.js';
 import Database from 'better-sqlite3';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -141,7 +142,7 @@ export function getToday(db, timezone='America/Los_Angeles') {
     AND plan_label=? ORDER BY sort_order`).all(label==='A / C rotation' ? flexiblePlanLabel : label)
     .map(t => {
       const rows = routineRows(db,t.id);
-      const preview = items => items.map(e=>({name:e.name,sets:e.work_set_count,
+      const preview = items => items.map(e=>({name:e.name,sets:e.work_set_count,hipCore:e.hipCore,
         min:e.rep_min,max:e.rep_max,hold:e.duration_min_seconds,total:e.total_rep_target,optional:e.exercise_id==='pushups'}));
       return {...t,exercises:rows.map(e=>e.name),full:preview(rows),
         express:supportsExpress(t.id) ? preview(expressRows(rows)) : null};
@@ -157,9 +158,16 @@ export function setStretch(db, body) {
   return recordStretch(db,instant(db),body);
 }
 
-function routineRows(db, templateId) {
-  const rows = db.prepare(`SELECT te.*, e.name, e.tracking_mode, e.load_basis, e.unit, e.bar_weight, e.equipment_min, e.load_step
+function catalogRows(db, templateId) {
+  return db.prepare(`SELECT te.*, e.name, e.tracking_mode, e.load_basis, e.unit, e.bar_weight, e.equipment_min, e.load_step
     FROM template_exercises te JOIN exercises e ON e.id=te.exercise_id WHERE te.template_id=? ORDER BY te.sort_order`).all(templateId);
+}
+
+function routineRows(db, templateId, rounds) {
+  const rows = catalogRows(db,templateId);
+  if (templateId==='hip-core' || supportsExpress(templateId)) {
+    return hipCoreRows(templateId,rows,templateId==='hip-core'?rows:catalogRows(db,'hip-core'),rounds);
+  }
   if (!rows.some(row=>row.exercise_id==='pt')) return rows;
   return prospectiveRoutine(rows, templateId, Object.fromEntries(
     db.prepare("SELECT * FROM exercises WHERE id IN ('wall','goblet')").all().map(e => [e.id,e])));
@@ -172,7 +180,10 @@ function snapshotSession(db, templateId, body) {
       (body.express && !supportsExpress(templateId))) {
     throw Object.assign(new Error('Invalid express workout'), {status:400});
   }
-  const full = routineRows(db, templateId);
+  if (body.rounds!==undefined && (templateId!=='hip-core' || ![1,2].includes(body.rounds))) {
+    throw Object.assign(new Error('Invalid Hip & Core rounds'),{status:400});
+  }
+  const full = routineRows(db, templateId, body.rounds);
   const rows = body.express ? expressRows(full) : full;
   const name = body.express ? template.name+' · Express' : template.name;
   const sessionId = uid('session');
@@ -182,7 +193,7 @@ function snapshotSession(db, templateId, body) {
   for (const row of rows) {
     const sxId = uid('exercise');
     const suggested = row.exercise_id === 'bench' ? 145 : null;
-    const prescription = {workSetCount:row.work_set_count,repMin:row.rep_min,repMax:row.rep_max,totalRepTarget:row.total_rep_target,durationMinSeconds:row.duration_min_seconds,durationMaxSeconds:row.duration_max_seconds,restSeconds:row.rest_seconds,barWeight:row.bar_weight,equipmentMin:row.equipment_min,loadStep:row.load_step,warmupEnabled:Boolean(row.warmup_enabled),optionalFinalRamp:Boolean(row.optional_final_ramp), optional:row.exercise_id==='pushups'};
+    const prescription = {hipCore:row.hipCore,workSetCount:row.work_set_count,repMin:row.rep_min,repMax:row.rep_max,totalRepTarget:row.total_rep_target,durationMinSeconds:row.duration_min_seconds,durationMaxSeconds:row.duration_max_seconds,restSeconds:row.rest_seconds,barWeight:row.bar_weight,equipmentMin:row.equipment_min,loadStep:row.load_step,warmupEnabled:Boolean(row.warmup_enabled),optionalFinalRamp:Boolean(row.optional_final_ramp), optional:row.exercise_id==='pushups'};
     db.prepare(`INSERT INTO session_exercises(id,session_id,exercise_id,prescribed_exercise_id,sort_order,name_snapshot,tracking_mode_snapshot,load_basis_snapshot,unit_snapshot,prescription_snapshot,suggestion_load,suggestion_reason,suggestion_policy_version,chosen_target_load,target_total_reps)
       VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`).run(sxId, sessionId, row.exercise_id, row.exercise_id, row.sort_order, row.name, row.tracking_mode, row.load_basis, row.unit, json(prescription), suggested, suggested ? 'Historical observation; confirm or override' : 'Choose a starting load', 'v1', suggested, row.total_rep_target);
     if (row.tracking_mode === 'sets' || row.exercise_id === 'wall') createSets(db, sxId, prescription, suggested);
@@ -294,7 +305,8 @@ export function getSession(db, id) {
   const exercises = db.prepare('SELECT * FROM session_exercises WHERE session_id=? ORDER BY sort_order').all(id).map((e) => ({
     ...e,
     prescription: JSON.parse(e.prescription_snapshot),
-    sets: db.prepare('SELECT * FROM sets WHERE session_exercise_id=? ORDER BY sort_order').all(e.id),
+    sets: db.prepare(`SELECT w.*,q.equipment FROM sets w LEFT JOIN set_equipment q ON q.set_id=w.id
+      WHERE w.session_exercise_id=? ORDER BY w.sort_order`).all(e.id).map(({equipment,...set})=>equipment?{...set,equipment}:set),
     pullupEntries: db.prepare('SELECT id,reps,created_at FROM pullup_entries WHERE session_exercise_id=? AND undone_at IS NULL ORDER BY rowid').all(e.id)
   }));
   const current = exercises.find(e => e.sort_order === session.active_exercise_order) ??
@@ -351,6 +363,7 @@ export function setTarget(db, sessionId, sxId, body) {
   return mutate(db,sessionId,body,() => {
     const sx=db.prepare('SELECT * FROM session_exercises WHERE id=? AND session_id=?').get(sxId,sessionId); if(!sx) throw Object.assign(new Error('Exercise not found'),{status:404});
     if(sx.tracking_mode_snapshot!=='sets') throw Object.assign(new Error('Load targets require a set exercise'),{status:400});
+    if(JSON.parse(sx.prescription_snapshot).hipCore) throw Object.assign(new Error('Use the equipment selector'),{status:400});
     const p=JSON.parse(sx.prescription_snapshot);
     db.prepare('UPDATE session_exercises SET chosen_target_load=? WHERE id=?').run(body.chosenTargetLoad,sxId);
     db.prepare("UPDATE sets SET target_load=? WHERE session_exercise_id=? AND kind='work' AND status='pending'").run(body.chosenTargetLoad,sxId);
@@ -432,6 +445,7 @@ function recordSet(db, sessionId, setId, body, action) {
           .run(body.actualDurationSeconds,now(),setId);
       } else {
         if(row.target_duration_seconds!=null) throw Object.assign(new Error('Use hold logging for timed holds'),{status:400});
+        recordEquipment(db,setId,row,body);
         db.prepare("UPDATE sets SET actual_load=?,actual_reps=?,rir=?,status='completed',performed_at=? WHERE id=?")
           .run(body.actualLoad,body.actualReps,body.rir??null,now(),setId);
       }
@@ -505,4 +519,25 @@ export function resumeSession(db, sessionId, body) {
   return mutate(db, sessionId, body, () => {}, {actionKey:'resume'});
 }
 
-export function correctSet(db,sessionId,setId,body){requireNumber(body.actualLoad,'actualLoad');requireNumber(body.actualReps,'actualReps',{integer:true});return mutate(db,sessionId,body,()=>{const info=db.prepare("UPDATE sets SET actual_load=?,actual_reps=?,rir=? WHERE id=? AND status='completed' AND target_duration_seconds IS NULL AND session_exercise_id IN (SELECT id FROM session_exercises WHERE session_id=?)").run(body.actualLoad,body.actualReps,body.rir??null,setId,sessionId);if(!info.changes)throw Object.assign(new Error('Completed set not found'),{status:404})}, {allowCompleted:true})}
+export function correctSet(db,sessionId,setId,body) {
+  requireNumber(body.actualLoad,'actualLoad');
+  requireNumber(body.actualReps,'actualReps',{integer:true});
+  return mutate(db,sessionId,body,()=>{
+    const row=db.prepare(`SELECT e.prescription_snapshot FROM sets w JOIN session_exercises e
+      ON w.session_exercise_id=e.id WHERE w.id=? AND e.session_id=? AND w.status='completed'
+      AND w.target_duration_seconds IS NULL`).get(setId,sessionId);
+    if(!row) throw Object.assign(new Error('Completed set not found'),{status:404});
+    recordEquipment(db,setId,row,body);
+    db.prepare('UPDATE sets SET actual_load=?,actual_reps=?,rir=? WHERE id=?')
+      .run(body.actualLoad,body.actualReps,body.rir??null,setId);
+  }, {allowCompleted:true});
+}
+
+function recordEquipment(db,setId,row,body) {
+  const {hipCore}=JSON.parse(row.prescription_snapshot);
+  if(hipCore && body.actualLoad!==0) throw Object.assign(new Error('Hip & Core uses zero numeric load'),{status:400});
+  if(body.equipment!==undefined) {
+    if(!hipCore?.equipment?.includes(body.equipment)) throw Object.assign(new Error('Invalid equipment'),{status:400});
+    db.prepare('INSERT INTO set_equipment(set_id,equipment) VALUES (?,?) ON CONFLICT(set_id) DO UPDATE SET equipment=excluded.equipment').run(setId,body.equipment);
+  }
+}

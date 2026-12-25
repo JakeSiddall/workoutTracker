@@ -1,4 +1,5 @@
 import {localDate} from './session-lifecycle.js';
+import {installHipCore,hipCoreCount} from './hip-core.js';
 
 export const flexiblePlanLabel = 'Flexible strength';
 const primary = {'strength-a':'flex-a', 'strength-c':'flex-b', 'flex-a':'flex-a', 'flex-b':'flex-b'};
@@ -37,6 +38,7 @@ export function installPlan(db) {
       insert.run({...defaults,exercise_id:key,...rx,...overrides,id:id+'-'+key,template:id,position:j+1});
     }
   }
+  installHipCore(db,flexiblePlanLabel);
 }
 
 export function supportsExpress(templateId) {
@@ -45,7 +47,7 @@ export function supportsExpress(templateId) {
 
 export function expressRows(rows) {
   // Keep PT and warm-ups. Drop accessories and shorten the main lifts.
-  return rows.filter(row=>!['calf','pushups','knee-raise'].includes(row.exercise_id))
+  return rows.filter(row=>!row.hipCore && !['calf','pushups','knee-raise'].includes(row.exercise_id))
     .map((row,i)=>({...row,sort_order:i+1,
       work_set_count:row.work_set_count && !['wall','goblet'].includes(row.exercise_id)
         ? Math.min(2,row.work_set_count) : row.work_set_count}));
@@ -71,6 +73,7 @@ export function planProgress(db, date) {
       AND EXISTS (
         SELECT 1 FROM session_exercises e WHERE e.session_id=s.id AND e.record_kind='performed'
           AND e.exercise_id NOT IN ('wall','goblet','pt')
+          AND json_extract(e.prescription_snapshot,'$.hipCore') IS NULL
           AND (e.actual_total_reps>0 OR EXISTS (
             SELECT 1 FROM sets w WHERE w.session_exercise_id=e.id AND w.kind='work'
               AND w.status='completed' AND w.actual_reps>0)))
@@ -94,7 +97,7 @@ export function planProgress(db, date) {
     ORDER BY day
   `).all(weekStart,date).map(row=>row.day);
   const stretches = db.prepare('SELECT slot FROM quad_stretches WHERE day=? ORDER BY slot').all(date).map(row=>row.slot);
-  return {date,weekStart,ptDays,stretches,strengthCount:week.length,recommendedTemplateId};
+  return {date,weekStart,ptDays,hipCoreCount:hipCoreCount(db,weekStart,date),stretches,strengthCount:week.length,recommendedTemplateId};
 }
 
 export function recordStretch(db, instant, {day,timezone,slot,done,requestId}) {

@@ -9,7 +9,7 @@ const rid=(()=>{let i=0;return()=>`request-${++i}`})();
 test('JAK-6 complete Strength A persists exact snapshots and actuals',()=>{
   const dir=fs.mkdtempSync(path.join(os.tmpdir(),'workout-jak6-')); const file=path.join(dir,'test.sqlite');
   let db=openDatabase(file, {clock: () => new Date('2026-09-05T12:00:00Z')});
-  const today=getToday(db); assert.equal(today.recommendedTemplateId,'flex-a'); assert.deepEqual(today.templates.map(t=>t.id),['flex-a','flex-b','flex-c','knee-pt']);
+  const today=getToday(db); assert.equal(today.recommendedTemplateId,'flex-a'); assert.deepEqual(today.templates.map(t=>t.id),['flex-a','flex-b','flex-c','knee-pt','hip-core']);
   const createRequest=rid();
   let s=createSession(db,{requestId:createRequest,templateId:'strength-a',performedDate:'2026-09-05',timezone:'America/Los_Angeles'});
   assert.deepEqual(s.exercises.map(e=>e.name_snapshot),['Bench press','Romanian deadlift','Pull-ups','Wall squat','Goblet squat','Calf raise']);

@@ -55,7 +55,7 @@ export function lastEntry(exercises) {
     const set = exercise.sets.findLast(s => s.status === 'completed');
     if (!set) continue;
     if (set.actual_duration_seconds != null) return `${set.actual_duration_seconds} sec`;
-    if (exercise.load_basis_snapshot === 'none') return `${set.actual_reps} reps`;
+    if (exercise.load_basis_snapshot === 'none') return `${set.actual_reps} ${exercise.prescription?.hipCore?.unit ?? 'reps'}`;
     return `${set.actual_load} ${exercise.unit_snapshot} × ${set.actual_reps}`;
   }
   return null;

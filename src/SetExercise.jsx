@@ -133,6 +133,14 @@ function WorkWeight({url, exercise, save, weight, setWeight, preview}) {
 
 export default function SetExercise({session, exercise, next: savedNext, save, onResolve}) {
   const bodyweight = exercise.load_basis_snapshot === 'none';
+  const core = exercise.prescription.hipCore;
+  const unit = core?.unit ?? 'reps';
+  const [equipment,setEquipment] = useState(()=>{
+    if(!core?.equipment) return undefined;
+    const previous=session.exercises.filter(e=>e.exercise_id===exercise.exercise_id)
+      .flatMap(e=>e.sets).findLast(s=>s.equipment);
+    return previous?.equipment ?? core.equipment[0];
+  });
   const previousWork = exercise.sets.findLast(s => s.kind === 'work' && s.status === 'completed');
   const [actualWeight, setWeight] = useState(savedNext?.target_load ?? previousWork?.actual_load ?? '');
   const [actualReps, setReps] = useState(savedNext?.target_rep_min ?? '');
@@ -160,9 +168,11 @@ export default function SetExercise({session, exercise, next: savedNext, save, o
   return <>
     <div className="set-focus">
       <div className="eyebrow">{needsTarget ? 'Choose work weight' : <>
-        {warmup ? 'Warm-up' : 'Work set'} {group.indexOf(next) + 1} of {group.length}
-        {' · Target '}{repRange(next)} {next.target_rep_max === 1 ? 'rep' : 'reps'}</>}</div>
+        {core?.block ?? (warmup ? 'Warm-up' : 'Work set')}
+        {(!core || group.length>1) && ` ${group.indexOf(next) + 1} of ${group.length}`}
+        {' · Target '}{repRange(next)} {next.target_rep_max === 1 ? 'rep' : unit}</>}</div>
       <h1>{exercise.name_snapshot}{exercise.prescription.optional && <small> · Optional</small>}</h1>
+      {core?.cue && <p className="core-cue">{core.cue}</p>}
       {!bodyweight && <LastWeight exercise={exercise} visits={session.recentWork} today={session.performed_local_date}/>}
     </div>
     {needsTarget ? <ChooseWorkWeight exercise={exercise} url={exerciseUrl} save={save}
@@ -173,14 +183,18 @@ export default function SetExercise({session, exercise, next: savedNext, save, o
             <Value label={`Actual weight in ${exercise.unit_snapshot}`} unit={exercise.unit_snapshot} value={weight} onChange={preview ? null : setWeight}/>
             <span aria-hidden="true">×</span>
           </>}
-          <Value label="Actual reps" unit="reps" value={reps} onChange={preview ? null : setReps} integer/>
+          <Value label={'Actual '+unit} unit={unit} value={reps} onChange={preview ? null : setReps} integer/>
         </div>
-        <div className="load-cue">
+        {core?.equipment ? <label className="equipment-choice">Equipment used
+          <select value={equipment} onChange={event=>setEquipment(event.target.value)}>
+            {core.equipment.map(option=><option key={option}>{option}</option>)}
+          </select>
+        </label> : <div className="load-cue">
           <strong>{cue}</strong>{total && <small>{total}</small>}
-        </div>
+        </div>}
       </div>
       <button className="primary full log-set" disabled={!!preview || !valid} onClick={() => save(url + '/log', 'POST', {
-        actualLoad: bodyweight ? 0 : Number(weight), actualReps: Number(reps),
+        actualLoad: bodyweight ? 0 : Number(weight), actualReps: Number(reps), equipment,
         rir: rir === '' ? null : Number(rir), advanceOnLastSet: true
       })}>{preview ? 'Apply work weight to log' : <><Check/> {warmup ? 'Log warm-up' : 'Log set'}</>}</button>
       {!bodyweight && <WorkWeight url={exerciseUrl} exercise={exercise} save={save}
@@ -202,9 +216,9 @@ export default function SetExercise({session, exercise, next: savedNext, save, o
       </>}
       {sets.map(s => <div className="setrow" key={s.id}>
         <span>{s.kind === 'warmup' ? 'Warm-up' : `Work set ${s.prescribed_set_ordinal}`}
-          {s.target_rep_min != null && <small>{!bodyweight && `${s.target_load ?? '—'} ${exercise.unit_snapshot} × `}{repRange(s)} reps</small>}
+          {s.target_rep_min != null && <small>{!bodyweight && `${s.target_load ?? '—'} ${exercise.unit_snapshot} × `}{repRange(s)} {unit}</small>}
         </span>
-        <span>{s.status === 'completed' ? `✓ ${bodyweight ? '' : s.actual_load + ' × '}${s.actual_reps}`
+        <span>{s.status === 'completed' ? `✓ ${bodyweight ? '' : s.actual_load + ' × '}${s.actual_reps}${s.equipment?' · '+s.equipment:''}`
           : s.status === 'skipped' ? 'Skipped' : s.id === next.id ? 'Next' : '—'}</span>
       </div>)}
     </details>
