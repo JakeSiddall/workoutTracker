@@ -17,9 +17,9 @@ Deferred: HealthKit companion, automatic Strava import, coaching chatbot, automa
 ### Today
 
 - Show Resume if a session is in progress. Only one active session at a time for this single-user prototype.
-- Offer Strength A, Strength B, optional Strength C and standalone Knee PT. Show the actual exercise targets for the selected Full or Express workout before starting. All workouts are location-independent.
+- Offer Strength A, Strength B, optional Strength C, standalone Knee PT and standalone Hip & Core. Show the actual exercise targets for the selected Full or Express workout before starting. All workouts are location-independent.
 - Begin with A and alternate A/B across week boundaries, even after time away. After both have been logged this local Monday–Sunday week, suggest optional C once. After C, continue opposite the last primary lift. The user may always choose any workout. There is no missed-workout backlog.
-- Use the most recent completed strength session by performed local date and time. Count partial and Express submissions with at least one positive non-PT work rep or actual rep total. Exclude warm-ups, load-only entries, abandoned and empty visits, standalone PT, stretches and PT-only work inside strength sessions. Legacy A counts as A and legacy C counts as B for recommendations only.
+- Use the most recent completed strength session by performed local date and time. Count partial and Express submissions with at least one positive work rep outside PT and Hip & Core or actual rep total. Exclude warm-ups, load-only entries, abandoned and empty visits, standalone PT, stretches and PT-only work inside strength sessions. Legacy A counts as A and legacy C counts as B for recommendations only.
 - Show weekly strength sessions and PT days with a three-day PT goal. Count one day for three positive wall holds and three positive goblet work sets logged on that date across submitted sessions. This measures participation, so a short hold or a rep shortfall counts. Skipped, zero and missing actuals do not. Keep all original values for review.
 - Track the chair quadriceps stretch separately on Today. Each of three daily checkboxes confirms two 30-second holds. Allow undo and retain prior days. Use the device timezone for the current day and week, and each session’s recorded local date for its workout day.
 
@@ -77,12 +77,12 @@ Acceptance walkthrough on iPhone Safari
 
 ## 3. Flexible strength plan and historical facts
 
-Aim for two strength sessions a week, with a third when time allows. Both primary workouts use the same equipment at home and at the gym. Keep full sessions under an hour. Each begins with the two PT movements in the order below. Standalone Knee PT includes only those movements.
+Aim for two strength sessions a week, with a third when time allows. Both primary workouts use the same equipment at home and at the gym. Keep full sessions under an hour. Each strength session begins with the two PT movements in the order below. Standalone Knee PT includes only those movements.
 
 | Workout | Exercise in order | Target | Rest |
 |---|---|---|---|
-| All | Wall squat | 3 holds of 60 seconds or longer | Self-paced |
-| All | Goblet squat | 3 × 8–12 | Self-paced |
+| Strength and PT | Wall squat | 3 holds of 60 seconds or longer | Self-paced |
+| Strength and PT | Goblet squat | 3 × 8–12 | Self-paced |
 | A | Bench press | 3 × 5–6 | 165 sec |
 | A | Romanian deadlift | 3 × 6–8 | 165 sec |
 | A | Pull-ups | Total reps | 90 sec |
@@ -96,11 +96,31 @@ Aim for two strength sessions a week, with a third when time allows. Both primar
 | C | Calf raise | 2 × 12–15 | 90 sec |
 | C | Hanging knee raises | 2 × 8–15 | 60 sec |
 
-Express keeps the full PT block, warm-ups, and total-rep movements. It limits the main lifts to two work sets and omits calf raises, push-ups and hanging knee raises. Store the Express label and actual shortened prescription in the new session snapshot. No skipped accessory records are created for omitted exercises.
+Express keeps the full PT block, warm-ups, and total-rep movements. It limits the main lifts to two work sets and omits calf raises, push-ups and the entire Hip & Core finisher including hanging knee raises. Store the Express label and actual shortened prescription in the new session snapshot. No skipped accessory records are created for omitted exercises.
+
+### Hip & Core
+
+Offer a standalone workout with one round selected initially and a two-round option. Show the activation sequence once and the four strength exercises with the chosen round count. Allow approximately six minutes for one round or ten for two. In the runner complete activation once, then all four exercises in order before repeating the circuit. Rest is self-paced. Use the existing save, resume, skip, cancel, submit and midnight behavior.
+
+| Block | Movement | Target | Equipment choices, default first |
+|---|---|---|---|
+| Activation | Lateral step | 10 steps each way | Blue band, bodyweight |
+| Activation | Cowboy walk | 20 forward steps | Blue band, bodyweight |
+| Activation | Drop step | 10 backward steps | Blue band, bodyweight |
+| Strength | Seated hip flexor march | 8–12 per side, two-second pause | Bodyweight, blue band |
+| Strength | Side plank clamshell | 7 per side | Bodyweight, blue band |
+| Strength | Plank with alternating leg raises | 7 per side | Bodyweight, blue band |
+| Strength | Pallof press | 10 per side | Purple cord, yellow cord, cable |
+
+Full A ends with two sets each of marches and clamshells. Full B ends with one set of lateral steps and two sets of Pallof presses. Full C pairs its existing two sets of hanging knee raises with two sets of plank leg raises. Use the targets above for each new set. Keep Express, standalone Knee PT, stretches and primary lifts unchanged.
+
+Show the block, a short movement cue and the count unit. One entry represents the number completed on each side or in each direction where specified. Record the equipment for each set separately from numeric weights. Carry the choice forward for the same exercise within the session. Allow bodyweight practice before using the heavy blue band.
+
+Show a Monday–Sunday goal of two Hip & Core sessions. Award one credit per submitted session for at least one positive work set of each exercise in the same strength round or both movements of the integrated finisher. Activation alone, incomplete pairs or rounds, skipped or zero sets, abandoned sessions and active sessions do not qualify. Derive credit from recorded work so corrections update it. Hip & Core alone never advances the strength rotation or earns PT credit. Historical knee raises keep their original meaning.
 
 ### Upgrade and continuity
 
-Install the new templates under distinct IDs (`flex-a`, `flex-b`, `flex-c`, `knee-pt`). Resolve the original default plan to the new picker on read. Keep legacy templates, exercise IDs, equipment settings, pull-up targets and old session names. Create separate catalog records for the three new movements. Historical Strength C retains its original name and exercises, including hip thrusts. Existing sessions continue from their snapshots under the normal save, resume and midnight rules. Never reseed, remap or recreate workout history on upgrade.
+Install the templates under distinct IDs (`flex-a`, `flex-b`, `flex-c`, `knee-pt`, `hip-core`). Add the seven Hip & Core catalog entries and a separate set equipment table. Compose finishers only for previews and new sessions. Resolve the original default plan to the new picker on read. Keep legacy templates, exercise IDs, equipment settings, pull-up targets and old session names. Historical Strength C retains its original name and exercises, including hip thrusts. Existing sessions continue from their snapshots under the normal save, resume and midnight rules. Never reseed, remap or recreate workout history on upgrade.
 
 Before release, take a consistent SQLite backup and test the upgrade on a copy. Compare pre-existing rows, check foreign keys and integrity, reopen and check again. Verify historical recent-work charts and an in-progress session before rollout.
 

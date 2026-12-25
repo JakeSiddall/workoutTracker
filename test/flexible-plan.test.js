@@ -4,7 +4,7 @@ import {randomUUID} from 'node:crypto';
 import {mkdtempSync,rmSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import path from 'node:path';
-import {openDatabase,createSession,getToday,getSession,setStretch,logSet,logHold,addReps,
+import {openDatabase,createSession,getToday,getSession,setStretch,correctSet,logSet,logHold,addReps,
   completeSession,cancelSession,saveSessionForLater,resolveExercise} from '../server/db.js';
 import {lastEntry} from '../src/workout-display.js';
 
@@ -28,12 +28,13 @@ function fixture(t,file=':memory:') {
 test('full and express previews match saved order, targets and logging modes', t=>{
   const {db}=fixture(t);
   const expected={
-    'flex-a':['bench','rdl','pullups','calf'],
-    'flex-b':['trapbar','ohp','row','pushups'],
-    'flex-c':['close-grip','chinups','calf','knee-raise'],
+    'flex-a':['bench','rdl','pullups','calf','hip-march','plank-clam'],
+    'flex-b':['trapbar','ohp','row','pushups','lateral-step','pallof'],
+    'flex-c':['close-grip','chinups','calf','knee-raise','plank-raise'],
     'knee-pt':[]
   };
   for(const card of getToday(db).templates) {
+    if(card.id==='hip-core') continue; // Standalone round selection is covered separately.
     for(const short of [false,true]) {
       if(short && card.id==='knee-pt') {
         assert.equal(card.express,null);
@@ -205,4 +206,139 @@ test('upgrade preserves all history, saved focus, equipment and rep targets acro
   assert.deepEqual(next.recentWork[0].sets,[{load:125,reps:6}]);
   finish(current,next);
   assert.equal(exercise(start(current,'flex-b'),'trapbar').prescription.equipmentMin,82);
+});
+
+const coreStart=(db,rounds,templateId='hip-core')=>createSession(db,{
+  ...request(),templateId,rounds,performedDate:getToday(db).date,timezone:'America/Los_Angeles'
+});
+const coreLog=(db,s,e,overrides={})=>logSet(db,s.id,e.sets[0].id,{
+  ...request(s),actualLoad:0,actualReps:e.prescription.repMin,equipment:e.prescription.hipCore.equipment?.[0],...overrides
+});
+
+test('Hip & Core preview, exact circuit order, equipment and one-tap logging survive resume',t=>{
+  const {db}=fixture(t);
+  const card=getToday(db).templates.find(x=>x.id==='hip-core');
+  assert.equal(card.express,null);
+  assert.throws(()=>start(db,'hip-core',true),/express/);
+  for(const n of [0,3,1.5,'2',null]) assert.throws(()=>coreStart(db,n),/rounds/);
+  assert.throws(()=>coreStart(db,1,'flex-b'),/rounds/);
+  const sequence=['hip-march','plank-clam','plank-raise','pallof'];
+  let s=coreStart(db,2);
+  assert.deepEqual(s.exercises.map(e=>e.exercise_id),['lateral-step','cowboy-walk','drop-step',...sequence,...sequence]);
+  assert.deepEqual(card.full.map(x=>x.hipCore),s.exercises.map(e=>e.prescription.hipCore));
+  assert.deepEqual(card.full.map(x=>[x.min,x.max]),[[10,10],[20,20],[10,10],...Array(2).fill([[8,12],[7,7],[7,7],[10,10]]).flat()]);
+  assert.throws(()=>coreLog(db,s,s.exercises[0],{equipment:'Purple cord'}),/equipment/);
+  assert.throws(()=>coreLog(db,s,s.exercises[0],{actualLoad:10}),/load/);
+  for(const [i,e] of s.exercises.entries()) {
+    assert.equal(e.sets.length,1);
+    const equipment=e.exercise_id==='pallof'?'Cable':e.prescription.hipCore.equipment[0];
+    s=coreLog(db,s,e,{advanceOnLastSet:true,equipment});
+    assert.equal(s.active_exercise_order,i+2);
+    assert.equal(s.exercises[i].sets[0].equipment,equipment);
+    assert.equal(s.rest_ends_at,null);
+    if(i===0) {
+      assert.equal(lastEntry(s.exercises),'10 steps/way');
+      s=saveSessionForLater(db,s.id,request(s));
+      assert.deepEqual(getSession(db,s.id),s);
+    }
+  }
+  assert.equal(getToday(db).hipCoreCount,0);
+  finish(db,s);
+  assert.equal(getToday(db).hipCoreCount,1);
+  assert.deepEqual(getToday(db).ptDays,[]);
+  assert.equal(getToday(db).strengthCount,0);
+  assert.equal(getToday(db).recommendedTemplateId,'flex-a');
+});
+
+test('only a complete round counts, including partial submission at midnight and weekly reset',t=>{
+  const {db,tick}=fixture(t);
+  let s=coreStart(db,2);
+  for(const i of [0,1,2,3,4,9,10]) s=coreLog(db,s,s.exercises[i]);
+  finish(db,s);
+  assert.equal(getToday(db).hipCoreCount,0);
+  s=coreStart(db,1);
+  assert.equal(s.exercises.length,7);
+  for(const e of s.exercises.slice(3)) s=coreLog(db,s,e);
+  cancelSession(db,s.id,request(s));
+  assert.equal(getToday(db).hipCoreCount,0);
+  s=coreStart(db,2);
+  for(const e of s.exercises.slice(3,7)) s=coreLog(db,s,e);
+  tick('2026-12-22T08:00:00Z');
+  assert.equal(getToday(db).hipCoreCount,1);
+  s=start(db,'flex-b');
+  for(const e of s.exercises.slice(-2)) s=coreLog(db,s,e);
+  finish(db,lift(db,s,'trapbar'));
+  assert.equal(getToday(db).hipCoreCount,2);
+  assert.equal(getToday(db).strengthCount,1);
+  assert.equal(getToday(db).recommendedTemplateId,'flex-a');
+  tick('2026-12-28T08:00:00Z');
+  assert.equal(getToday(db).hipCoreCount,0);
+});
+
+test('integrated pairs earn credit independently from lifts and PT, excluding skipped and zero sets',t=>{
+  const {db}=fixture(t);
+  for(const [i,id] of ['flex-a','flex-b','flex-c'].entries()) {
+    let s=start(db,id);
+    s=coreLog(db,s,s.exercises.at(-2));
+    finish(db,coreLog(db,s,s.exercises.at(-1),{actualReps:0}));
+    assert.equal(getToday(db).hipCoreCount,i);
+    s=start(db,id);
+    for(const e of s.exercises.slice(-2)) s=coreLog(db,s,e);
+    finish(db,s);
+    assert.equal(getToday(db).hipCoreCount,i+1);
+    assert.equal(getToday(db).strengthCount,0);
+    assert.equal(getToday(db).recommendedTemplateId,'flex-a');
+    assert.deepEqual(getToday(db).ptDays,[]);
+  }
+});
+
+test('a pre-upgrade flexible plan keeps its history and saved workout while future full workouts gain accessories',t=>{
+  const dir=mkdtempSync(path.join(tmpdir(),'core-upgrade-'));
+  t.after(()=>rmSync(dir,{recursive:true,force:true}));
+  const file=path.join(dir,'test.sqlite');
+  const {db,clock}=fixture(t,file);
+  // Model the old six-movement snapshots and remove only the new fixture catalog.
+  function oldSession(id) {
+    const s=start(db,id);
+    db.prepare('DELETE FROM session_exercises WHERE session_id=? AND sort_order>6').run(s.id);
+    db.prepare("UPDATE session_exercises SET prescription_snapshot=json_remove(prescription_snapshot,'$.hipCore') WHERE session_id=?").run(s.id);
+    return getSession(db,s.id);
+  }
+  const oldC=oldSession('flex-c');
+  const past=finish(db,logSet(db,oldC.id,exercise(oldC,'knee-raise').sets[0].id,{...request(oldC),actualReps:8,actualLoad:0}));
+  const active=pt(db,oldSession('flex-a'));
+  const saved=saveSessionForLater(db,active.id,request(active));
+  db.exec(`DELETE FROM template_exercises WHERE template_id='hip-core';
+    DELETE FROM workout_templates WHERE id='hip-core';
+    DELETE FROM exercises WHERE id IN ('lateral-step','cowboy-walk','drop-step','hip-march','plank-clam','plank-raise','pallof');
+    DROP TABLE set_equipment;`);
+  db.close();
+  for(let i=0;i<2;i++) {
+    const upgraded=openDatabase(file,{clock});
+    try {
+      assert.deepEqual(getSession(upgraded,past.id),past);
+      assert.deepEqual(getSession(upgraded,saved.id),saved);
+      const today=getToday(upgraded);
+      assert.equal(today.strengthCount,1);
+      assert.equal(today.hipCoreCount,0);
+      assert.equal(today.templates.find(x=>x.id==='flex-a').full.length,8);
+      assert.equal(today.templates.filter(x=>x.id==='hip-core').length,1);
+      assert.deepEqual(upgraded.pragma('foreign_key_check'),[]);
+      assert.equal(upgraded.pragma('integrity_check',{simple:true}),'ok');
+    } finally {upgraded.close();}
+  }
+});
+
+test('correcting a confirmed exercise recalculates credit without changing the rest of the workout',t=>{
+  const {db}=fixture(t);
+  let s=coreStart(db,1);
+  for(const e of s.exercises.slice(3)) s=coreLog(db,s,e);
+  s=finish(db,s);
+  assert.equal(getToday(db).hipCoreCount,1);
+  const id=s.exercises.at(-1).sets[0].id;
+  s=correctSet(db,s.id,id,{...request(s),actualLoad:0,actualReps:0,equipment:'Yellow cord'});
+  assert.equal(getToday(db).hipCoreCount,0);
+  s=correctSet(db,s.id,id,{...request(s),actualLoad:0,actualReps:9});
+  assert.equal(s.exercises.at(-1).sets[0].equipment,'Yellow cord');
+  assert.equal(getToday(db).hipCoreCount,1);
 });

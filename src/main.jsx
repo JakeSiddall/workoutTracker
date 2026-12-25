@@ -229,8 +229,8 @@ function App(){
       if(resumed.status==='in_progress'){setSession(resumed);setNotice('');}else await home(resumed);
     }catch(e){if(e.data?.current?.status!=='in_progress'&&e.data?.current)await home(e.data.current);else setError(e.message);}
   }
-  async function start(templateId,express){
-    try{const x=await api('/api/sessions',{method:'POST',body:JSON.stringify({requestId:requestId(),templateId,express,performedDate:new Date().toLocaleDateString('en-CA'),timezone:timezone()})});setSession(x);setNotice('');}catch(e){setError(e.message);}
+  async function start(templateId,express,rounds){
+    try{const x=await api('/api/sessions',{method:'POST',body:JSON.stringify({requestId:requestId(),templateId,express,rounds,performedDate:new Date().toLocaleDateString('en-CA'),timezone:timezone()})});setSession(x);setNotice('');}catch(e){setError(e.message);}
   }
   if(error)return <main><h1>Workout Tracker</h1><p className="error">{error}</p><button onClick={()=>location.reload()}>Retry</button></main>;
   if(session?.status==='in_progress')return <Workout initial={session} onDone={home}/>;

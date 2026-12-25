@@ -3,7 +3,7 @@ import React, {useEffect, useRef, useState} from 'react';
 const h = React.createElement;
 export const exitChoices = [
   {action:'save-for-later', label:'Save for later', consequence:'Return home and resume today. After midnight in this workout’s timezone, logged progress is submitted and remaining work is skipped.'},
-  {action:'complete', label:'End and submit workout', consequence:'Submit logged progress now and skip remaining work. This workout will count in your history and rotation.'},
+  {action:'complete', label:'End and submit workout', consequence:'Submit logged progress now and skip remaining work. Only logged strength work advances the rotation.'},
   {action:'cancel', label:'Cancel workout', consequence:'Abandon this workout. It will not count in your history or recommendations.'}
 ];
 
